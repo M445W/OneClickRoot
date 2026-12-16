@@ -77,23 +77,40 @@ class AppConfig:
                     return str(local)
         return shutil.which(name)
 
-    def resolve_apk(self, filename: str = "27.2-kitsune-4-magisk.apk") -> str | None:
-        """Find an APK in tools/, project root, Rooting Tools parent folder, or platform-tools."""
+    def resolve_apk(self, filename: str = "") -> str | None:
+        """Find Magisk/Kitsune APK universally from tools/ first, then nearby folders."""
         app_dir = get_app_dir()
         search_dirs = [
             self.tools_dir,
+            app_dir / "tools",
             self.root_dir,
+            app_dir,
             self.root_dir.parent,
+            app_dir.parent,
             self.root_dir / "platform-tools",
             self.root_dir.parent / "platform-tools",
-            app_dir,
-            app_dir.parent,
-            app_dir.parent / "platform-tools",
         ]
+        # 1. Exact filename if specified
+        if filename:
+            for folder in search_dirs:
+                candidate = folder / filename
+                if candidate.exists() and candidate.is_file():
+                    return str(candidate)
+
+        # 2. Universal match: any *kitsune*.apk, *magisk*.apk, or *.apk in tools/
         for folder in search_dirs:
-            candidate = folder / filename
-            if candidate.exists() and candidate.is_file():
-                return str(candidate)
+            if not folder.exists() or not folder.is_dir():
+                continue
+            apks = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() == ".apk")
+            if not apks:
+                continue
+            for p in apks:
+                if "kitsune" in p.name.lower():
+                    return str(p)
+            for p in apks:
+                if "magisk" in p.name.lower():
+                    return str(p)
+            return str(apks[0])
         return None
 
 

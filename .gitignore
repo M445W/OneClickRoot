@@ -19,8 +19,9 @@ OneClickRoot.spec
 build/
 dist/
 
-# External APKs (keep tools/ binaries)
+# External APKs (keep tools/*.apk)
 *.apk
+!tools/*.apk
 
 # Tests
 tests/

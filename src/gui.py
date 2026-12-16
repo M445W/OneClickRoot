@@ -751,11 +751,11 @@ class OneClickRootGUI:
     def on_install_kitsune_clicked(self) -> None:
         if self.is_scanning or self.is_flashing:
             return
-        apk_path = self.cfg.resolve_apk("27.2-kitsune-4-magisk.apk")
+        apk_path = self.cfg.resolve_apk()
         if not apk_path:
             messagebox.showerror(
                 "APK Tidak Ditemukan",
-                "File '27.2-kitsune-4-magisk.apk' tidak ditemukan di folder Rooting Tools, platform-tools, atau tools/.",
+                "Tidak ada file APK Magisk/Kitsune (*.apk) di folder tools/.",
             )
             return
 
@@ -803,7 +803,7 @@ class OneClickRootGUI:
             try:
                 found = self.detector.scan_all()
                 if self.auto_kitsune_var.get():
-                    apk_path = self.cfg.resolve_apk("27.2-kitsune-4-magisk.apk")
+                    apk_path = self.cfg.resolve_apk()
                     if apk_path:
                         for dev in found:
                             if (
