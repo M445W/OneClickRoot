@@ -243,6 +243,58 @@ class HybridDetector:
         return False, out or f"adb install failed (rc={proc.returncode})"
 
     @staticmethod
+    def _sh_quote(val: str) -> str:
+        """Single-quote a string safely for Android sh (preserves !, @, $, spaces)."""
+        return "'" + val.replace("'", "'\"'\"'") + "'"
+
+    @classmethod
+    def _build_wifi_connect_cmd(cls, ssid: str, password: str = "", security: str = "wpa2") -> str:
+        """Build Android `cmd wifi connect-network` shell command."""
+        sec = security.strip().lower()
+        q_ssid = cls._sh_quote(ssid)
+        if sec == "open" or not password:
+            return f"cmd wifi connect-network {q_ssid} open"
+        q_pass = cls._sh_quote(password)
+        return f"cmd wifi connect-network {q_ssid} {sec} {q_pass}"
+
+    def connect_wifi_adb(
+        self,
+        adb_serial: str,
+        ssid: str,
+        password: str = "",
+        security: str = "auto",
+    ) -> tuple[bool, str]:
+        """Enable WiFi and connect to an SSID via ADB on Android 11+."""
+        if not self.adb_bin:
+            return False, "adb.exe tidak ditemukan"
+        if not ssid.strip():
+            return False, "SSID kosong"
+
+        # Wake screen + ensure WiFi radio is enabled
+        self._run_adb(["-s", adb_serial, "shell", "input", "keyevent", "224"], timeout=6)
+        self._run_adb(["-s", adb_serial, "shell", "svc", "wifi", "enable"], timeout=8)
+        time.sleep(1.5)
+
+        sec_modes = ["wpa2", "wpa3"] if security.strip().lower() == "auto" else [security.strip().lower()]
+        last_err = ""
+        for sec in sec_modes:
+            cmd = self._build_wifi_connect_cmd(ssid, password=password, security=sec)
+            proc = subprocess.run(
+                [self.adb_bin, "-s", adb_serial, "shell", cmd],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+                creationflags=_NO_WINDOW,
+            )
+            out = (proc.stdout + " " + proc.stderr).strip()
+            low = out.lower()
+            if proc.returncode == 0 and "fail" not in low and "error" not in low and "exception" not in low:
+                return True, f"Terhubung ke '{ssid}' ({sec})"
+            last_err = out or f"rc={proc.returncode}"
+        return False, f"Gagal connect '{ssid}': {last_err}"
+
+    @staticmethod
     def _parse_adb_bootloader_props(
         flash_locked: str = "",
         vbmeta_state: str = "",

@@ -8,6 +8,7 @@ import queue
 import threading
 import time
 import tkinter as tk
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from tkinter import messagebox, ttk
@@ -112,6 +113,9 @@ class OneClickRootGUI:
         self.is_flashing = False
         self.watch_active = False
         self._last_job_states: dict[str, tuple[str, str]] = {}
+        self._last_wifi_ssid = ""
+        self._last_wifi_pass = ""
+        self._last_wifi_sec = "auto"
         self._ui_queue: queue.Queue[tuple[str, object]] = queue.Queue()
 
         self._configure_window()
@@ -309,6 +313,11 @@ class OneClickRootGUI:
         )
         self.btn_install_kitsune.pack(side="left", padx=(0, 8))
 
+        self.btn_wifi = self._make_btn(
+            toolbar, "Connect WiFi (ADB)", self.on_connect_wifi_clicked, bg="#0d9488", hover_bg="#0f766e"
+        )
+        self.btn_wifi.pack(side="left", padx=(0, 8))
+
         # Right side controls: Quick Root, Backend & Workers
         cfg_box = tk.Frame(toolbar, bg=BG_CARD)
         cfg_box.pack(side="right")
@@ -361,7 +370,7 @@ class OneClickRootGUI:
         self.workers_spin = tk.Spinbox(
             cfg_box,
             from_=1,
-            to=16,
+            to=20,
             textvariable=self.workers_var,
             width=4,
             bg=BG_INPUT,
@@ -792,6 +801,120 @@ class OneClickRootGUI:
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def on_connect_wifi_clicked(self) -> None:
+        if self.is_scanning or self.is_flashing:
+            return
+        targets = [d for d in self.devices if d.mode == DeviceMode.ADB_NORMAL and d.adb_serial]
+        if not targets:
+            messagebox.showwarning(
+                "Tidak Ada HP ADB",
+                "Tidak ada HP dalam mode ADB yang terdeteksi.\nPastikan HP menyala normal + USB Debugging aktif, lalu klik Scan Devices.",
+            )
+            return
+
+        dlg = tk.Toplevel(self.root)
+        dlg.title(f"Connect WiFi Massal ({len(targets)} HP ADB)")
+        dlg.configure(bg=BG_MAIN)
+        dlg.resizable(False, False)
+        dlg.transient(self.root)
+        dlg.grab_set()
+
+        frame = tk.Frame(dlg, bg=BG_CARD, padx=18, pady=16)
+        frame.pack(fill="both", expand=True, padx=12, pady=12)
+
+        tk.Label(
+            frame,
+            text=f"Kirim WiFi ke {len(targets)} HP ADB secara paralel",
+            bg=BG_CARD,
+            fg=FG_PRIMARY,
+            font=("Segoe UI Semibold", 11),
+        ).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 12))
+
+        tk.Label(frame, text="Nama WiFi (SSID):", bg=BG_CARD, fg=FG_MUTED).grid(row=1, column=0, sticky="w", pady=4)
+        ssid_var = tk.StringVar(value=self._last_wifi_ssid)
+        ssid_entry = tk.Entry(
+            frame, textvariable=ssid_var, width=28, bg=BG_INPUT, fg=FG_PRIMARY, insertbackground=FG_PRIMARY, relief="flat"
+        )
+        ssid_entry.grid(row=1, column=1, sticky="ew", padx=(10, 0), pady=4, ipady=4)
+
+        tk.Label(frame, text="Password:", bg=BG_CARD, fg=FG_MUTED).grid(row=2, column=0, sticky="w", pady=4)
+        pass_var = tk.StringVar(value=self._last_wifi_pass)
+        pass_entry = tk.Entry(
+            frame,
+            textvariable=pass_var,
+            width=28,
+            show="*",
+            bg=BG_INPUT,
+            fg=FG_PRIMARY,
+            insertbackground=FG_PRIMARY,
+            relief="flat",
+        )
+        pass_entry.grid(row=2, column=1, sticky="ew", padx=(10, 0), pady=4, ipady=4)
+
+        show_var = tk.BooleanVar(value=False)
+        tk.Checkbutton(
+            frame,
+            text="Tampilkan Password",
+            variable=show_var,
+            command=lambda: pass_entry.configure(show="" if show_var.get() else "*"),
+            bg=BG_CARD,
+            fg=FG_MUTED,
+            selectcolor=BG_INPUT,
+            activebackground=BG_CARD,
+        ).grid(row=3, column=1, sticky="w", padx=(10, 0), pady=(0, 6))
+
+        tk.Label(frame, text="Keamanan:", bg=BG_CARD, fg=FG_MUTED).grid(row=4, column=0, sticky="w", pady=4)
+        sec_var = tk.StringVar(value=self._last_wifi_sec)
+        sec_combo = ttk.Combobox(
+            frame,
+            textvariable=sec_var,
+            values=["auto", "wpa2", "wpa3", "open"],
+            state="readonly",
+            width=25,
+        )
+        sec_combo.grid(row=4, column=1, sticky="ew", padx=(10, 0), pady=4)
+
+        def submit() -> None:
+            ssid = ssid_var.get().strip()
+            pwd = pass_var.get()
+            sec = sec_var.get().strip().lower()
+            if not ssid:
+                messagebox.showwarning("SSID Kosong", "Masukkan Nama WiFi (SSID).", parent=dlg)
+                return
+            self._last_wifi_ssid = ssid
+            self._last_wifi_pass = pwd
+            self._last_wifi_sec = sec
+            dlg.destroy()
+            self._run_mass_wifi_connect(targets, ssid, pwd, sec)
+
+        btn_row = tk.Frame(frame, bg=BG_CARD)
+        btn_row.grid(row=5, column=0, columnspan=2, sticky="e", pady=(14, 0))
+        self._make_btn(btn_row, "Batal", dlg.destroy, bg="#334155", hover_bg="#475569").pack(side="left", padx=(0, 8))
+        self._make_btn(btn_row, "Connect Sekarang", submit, bg="#0d9488", hover_bg="#0f766e").pack(side="left")
+
+        ssid_entry.focus_set()
+
+    def _run_mass_wifi_connect(self, targets: list[DeviceInfo], ssid: str, password: str, security: str) -> None:
+        self._set_status("CONNECTING WIFI...", "#2dd4bf")
+        self.btn_wifi.configure(state="disabled")
+        self._log(f"Menghubungkan {len(targets)} HP ADB ke WiFi '{ssid}' ({security})...")
+
+        def worker() -> None:
+            ok_count = 0
+            with ThreadPoolExecutor(max_workers=min(len(targets), max(1, int(self.workers_var.get())))) as pool:
+                futures = {
+                    pool.submit(self.detector.connect_wifi_adb, dev.adb_serial or "", ssid, password, security): dev
+                    for dev in targets
+                }
+                for fut, dev in futures.items():
+                    ok, msg = fut.result()
+                    if ok:
+                        ok_count += 1
+                    self._ui_queue.put(("log", f"[{dev.display_serial}] WiFi: {msg}"))
+            self._ui_queue.put(("wifi_done", (ok_count, len(targets), ssid)))
+
+        threading.Thread(target=worker, daemon=True).start()
+
     def on_scan_clicked(self) -> None:
         if self.is_scanning or self.is_flashing:
             return
@@ -819,6 +942,120 @@ class OneClickRootGUI:
                 self._ui_queue.put(("scan_done", found))
             except Exception as exc:  # noqa: BLE001
                 self._ui_queue.put(("error", f"Scan gagal: {exc}"))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def on_connect_wifi_clicked(self) -> None:
+        if self.is_scanning or self.is_flashing:
+            return
+        targets = [d for d in self.devices if d.mode == DeviceMode.ADB_NORMAL and d.adb_serial]
+        if not targets:
+            messagebox.showwarning(
+                "Tidak Ada HP ADB",
+                "Tidak ada HP dalam mode ADB yang terdeteksi.\nPastikan HP menyala normal + USB Debugging aktif, lalu klik Scan Devices.",
+            )
+            return
+
+        dlg = tk.Toplevel(self.root)
+        dlg.title(f"Connect WiFi Massal ({len(targets)} HP ADB)")
+        dlg.configure(bg=BG_MAIN)
+        dlg.resizable(False, False)
+        dlg.transient(self.root)
+        dlg.grab_set()
+
+        frame = tk.Frame(dlg, bg=BG_CARD, padx=18, pady=16)
+        frame.pack(fill="both", expand=True, padx=12, pady=12)
+
+        tk.Label(
+            frame,
+            text=f"Kirim WiFi ke {len(targets)} HP ADB secara paralel",
+            bg=BG_CARD,
+            fg=FG_PRIMARY,
+            font=("Segoe UI Semibold", 11),
+        ).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 12))
+
+        tk.Label(frame, text="Nama WiFi (SSID):", bg=BG_CARD, fg=FG_MUTED).grid(row=1, column=0, sticky="w", pady=4)
+        ssid_var = tk.StringVar(value=self._last_wifi_ssid)
+        ssid_entry = tk.Entry(
+            frame, textvariable=ssid_var, width=28, bg=BG_INPUT, fg=FG_PRIMARY, insertbackground=FG_PRIMARY, relief="flat"
+        )
+        ssid_entry.grid(row=1, column=1, sticky="ew", padx=(10, 0), pady=4, ipady=4)
+
+        tk.Label(frame, text="Password:", bg=BG_CARD, fg=FG_MUTED).grid(row=2, column=0, sticky="w", pady=4)
+        pass_var = tk.StringVar(value=self._last_wifi_pass)
+        pass_entry = tk.Entry(
+            frame,
+            textvariable=pass_var,
+            width=28,
+            show="*",
+            bg=BG_INPUT,
+            fg=FG_PRIMARY,
+            insertbackground=FG_PRIMARY,
+            relief="flat",
+        )
+        pass_entry.grid(row=2, column=1, sticky="ew", padx=(10, 0), pady=4, ipady=4)
+
+        show_var = tk.BooleanVar(value=False)
+        tk.Checkbutton(
+            frame,
+            text="Tampilkan Password",
+            variable=show_var,
+            command=lambda: pass_entry.configure(show="" if show_var.get() else "*"),
+            bg=BG_CARD,
+            fg=FG_MUTED,
+            selectcolor=BG_INPUT,
+            activebackground=BG_CARD,
+        ).grid(row=3, column=1, sticky="w", padx=(10, 0), pady=(0, 6))
+
+        tk.Label(frame, text="Keamanan:", bg=BG_CARD, fg=FG_MUTED).grid(row=4, column=0, sticky="w", pady=4)
+        sec_var = tk.StringVar(value=self._last_wifi_sec)
+        sec_combo = ttk.Combobox(
+            frame,
+            textvariable=sec_var,
+            values=["auto", "wpa2", "wpa3", "open"],
+            state="readonly",
+            width=25,
+        )
+        sec_combo.grid(row=4, column=1, sticky="ew", padx=(10, 0), pady=4)
+
+        def submit() -> None:
+            ssid = ssid_var.get().strip()
+            pwd = pass_var.get()
+            sec = sec_var.get().strip().lower()
+            if not ssid:
+                messagebox.showwarning("SSID Kosong", "Masukkan Nama WiFi (SSID).", parent=dlg)
+                return
+            self._last_wifi_ssid = ssid
+            self._last_wifi_pass = pwd
+            self._last_wifi_sec = sec
+            dlg.destroy()
+            self._run_mass_wifi_connect(targets, ssid, pwd, sec)
+
+        btn_row = tk.Frame(frame, bg=BG_CARD)
+        btn_row.grid(row=5, column=0, columnspan=2, sticky="e", pady=(14, 0))
+        self._make_btn(btn_row, "Batal", dlg.destroy, bg="#334155", hover_bg="#475569").pack(side="left", padx=(0, 8))
+        self._make_btn(btn_row, "Connect Sekarang", submit, bg="#0d9488", hover_bg="#0f766e").pack(side="left")
+
+        ssid_entry.focus_set()
+
+    def _run_mass_wifi_connect(self, targets: list[DeviceInfo], ssid: str, password: str, security: str) -> None:
+        self._set_status("CONNECTING WIFI...", "#2dd4bf")
+        self.btn_wifi.configure(state="disabled")
+        self._log(f"Menghubungkan {len(targets)} HP ADB ke WiFi '{ssid}' ({security})...")
+
+        def worker() -> None:
+            ok_count = 0
+            with ThreadPoolExecutor(max_workers=min(len(targets), max(1, int(self.workers_var.get())))) as pool:
+                futures = {
+                    pool.submit(self.detector.connect_wifi_adb, dev.adb_serial or "", ssid, password, security): dev
+                    for dev in targets
+                }
+                for fut, dev in futures.items():
+                    ok, msg = fut.result()
+                    if ok:
+                        ok_count += 1
+                    self._ui_queue.put(("log", f"[{dev.display_serial}] WiFi: {msg}"))
+            self._ui_queue.put(("wifi_done", (ok_count, len(targets), ssid)))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -945,6 +1182,12 @@ class OneClickRootGUI:
                 self.btn_install_kitsune.configure(state="normal")
                 self._set_status("IDLE", "#38bdf8")
                 self._render_scanned_devices(self.devices)
+            elif kind == "wifi_done":
+                self.btn_wifi.configure(state="normal")
+                self._set_status("IDLE", "#38bdf8")
+                if isinstance(payload, tuple) and len(payload) == 3:
+                    ok_n, total_n, ssid_name = payload
+                    self._log(f"Connect WiFi '{ssid_name}' selesai: {ok_n}/{total_n} HP berhasil.")
             elif kind == "error":
                 self.is_scanning = False
                 self.btn_scan.configure(state="normal")
