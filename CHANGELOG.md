@@ -2,6 +2,12 @@
 
 Semua perubahan utama pada aplikasi **OneClickRoot (Samsung Galaxy A04 Mass-Root + Auto-BIT + HOME_CSC)** didokumentasikan di file ini.
 
+## [1.7.0] - 2026-12-17
+### Changed
+- **Tema "Soft Slate" Mid-Tone (Tidak Gelap, Tidak Silau)**: Ganti seluruh palet gelap menjadi abu-biru lembut (`#e9eef5` latar, `#f8fafc` kartu, teks `#1e293b`) dengan rasio kontras teks WCAG AA (≥ 4.5:1), warna status/aksen diperdalam (`#2563eb`, `#047857`, `#b45309`, `#b91c1c`) agar terbaca di latar terang, serta caption & border jendela Windows 11 ikut terang.
+- **Layout Sidebar Modern**: Navigasi pindah ke *sidebar* vertikal (brand + `Devices & Flash` / `Firmware Repo` / `Activity Logs`, item aktif berupa kartu putih + aksen biru), top bar berisi judul halaman dinamis + status capsule, KPI card berikon pastel, tombol aksi berwarna solid berteks putih.
+- **Tabel Lebih Rapi**: Perlebar kolom `Port`, `Mode`, `BL Unlock`, `Root`, `Status`, `Keterangan` agar teks tidak terpotong, serta ratakan header kolom sesuai rata isi kolom.
+
 ## [1.6.1] - 2026-12-17
 ### Fixed
 - **Watch Mode Thread Leak & Race Condition**: Bersihkan `ThreadPoolExecutor` (`shutdown(wait=False)`) saat Watch Mode dihentikan atau tunggu hingga job aktif selesai, serta pindahkan mutasi `selected_ids` dari background thread `_watch_loop` ke UI queue di thread utama.

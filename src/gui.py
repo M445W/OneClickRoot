@@ -38,38 +38,39 @@ from .port_locks import detect_conflicting_flasher_apps
 # ---------------------------------------------------------------------------
 # Frosted Midnight Glass Palette
 # ---------------------------------------------------------------------------
-BG_APP = "#0b111e"
-BG_GLASS_BODY = "#141e30"
-BG_GLASS_DEEP = "#0e1524"
-BG_INPUT = "#0c1322"
-BG_HOVER = "#233350"
-BORDER_SUBTLE = "#263754"
+BG_APP = "#e9eef5"
+BG_SIDEBAR = "#dde5f0"
+BG_GLASS_BODY = "#f8fafc"
+BG_GLASS_DEEP = "#eef2f7"
+BG_INPUT = "#ffffff"
+BG_HOVER = "#dde5f0"
+BORDER_SUBTLE = "#cbd5e1"
 
-FG_PRIMARY = "#f1f5f9"
-FG_SECONDARY = "#cbd5e1"
-FG_MUTED = "#7f92b0"
-FG_DISABLED = "#55657e"
+FG_PRIMARY = "#1e293b"
+FG_SECONDARY = "#475569"
+FG_MUTED = "#64748b"
+FG_DISABLED = "#94a3b8"
 
-ROW_EVEN = "#141e30"
-ROW_ODD = "#111a2a"
+ROW_EVEN = "#fbfcfe"
+ROW_ODD = "#f1f5f9"
 
-# RGB tuples for anti-aliased RGBA glass rendering
-RGB_PANEL_TOP = (33, 47, 74)
-RGB_PANEL_BOT = (20, 30, 48)
-RGB_PANEL_RIM_TOP = (76, 107, 158)
-RGB_PANEL_RIM_BOT = (34, 49, 76)
+# RGB tuples for anti-aliased RGBA surface rendering (soft light / mid-tone palette)
+RGB_PANEL_TOP = (252, 253, 254)
+RGB_PANEL_BOT = (248, 250, 252)
+RGB_PANEL_RIM_TOP = (214, 222, 234)
+RGB_PANEL_RIM_BOT = (203, 213, 227)
 
-RGB_CARD_TOP = (32, 46, 73)
-RGB_CARD_BOT = (19, 28, 45)
-RGB_CARD_HOVER_TOP = (40, 57, 89)
-RGB_CARD_HOVER_BOT = (23, 34, 54)
+RGB_CARD_TOP = (255, 255, 255)
+RGB_CARD_BOT = (248, 250, 252)
+RGB_CARD_HOVER_TOP = (255, 255, 255)
+RGB_CARD_HOVER_BOT = (238, 243, 250)
 
-RGB_RECESSED_TOP = (13, 20, 35)
-RGB_RECESSED_BOT = (16, 24, 41)
-RGB_RECESSED_RIM_TOP = (32, 46, 72)
-RGB_RECESSED_RIM_BOT = (46, 65, 98)
+RGB_RECESSED_TOP = (255, 255, 255)
+RGB_RECESSED_BOT = (247, 249, 252)
+RGB_RECESSED_RIM_TOP = (196, 207, 222)
+RGB_RECESSED_RIM_BOT = (186, 198, 214)
 
-# Tasteful Frosted Jewel Button Themes: (top_rgb, bot_rgb, hover_top, hover_bot, rim_top, rim_bot)
+# Button themes: (top_rgb, bot_rgb, hover_top, hover_bot, rim_top, rim_bot). All carry white text (>=4.5:1).
 GlassTheme = tuple[
     tuple[int, int, int],
     tuple[int, int, int],
@@ -79,62 +80,13 @@ GlassTheme = tuple[
     tuple[int, int, int],
 ]
 
-THEME_BLUE: GlassTheme = (
-    (41, 112, 238),
-    (26, 80, 190),
-    (58, 128, 248),
-    (34, 94, 212),
-    (122, 176, 255),
-    (36, 94, 204),
-)
-THEME_EMERALD: GlassTheme = (
-    (22, 158, 98),
-    (15, 116, 72),
-    (30, 178, 112),
-    (19, 134, 84),
-    (98, 218, 160),
-    (22, 132, 84),
-)
-THEME_AMETHYST: GlassTheme = (
-    (106, 66, 204),
-    (78, 45, 162),
-    (122, 80, 222),
-    (90, 54, 180),
-    (172, 142, 248),
-    (92, 56, 178),
-)
-THEME_TEAL: GlassTheme = (
-    (19, 142, 133),
-    (13, 104, 98),
-    (25, 162, 152),
-    (17, 120, 113),
-    (92, 208, 198),
-    (19, 120, 112),
-)
-THEME_RUBY: GlassTheme = (
-    (216, 50, 68),
-    (166, 32, 48),
-    (232, 66, 84),
-    (184, 40, 56),
-    (255, 130, 144),
-    (180, 42, 58),
-)
-THEME_AMBER: GlassTheme = (
-    (204, 126, 20),
-    (156, 92, 12),
-    (224, 144, 30),
-    (176, 106, 16),
-    (252, 198, 104),
-    (174, 108, 22),
-)
-THEME_NEUTRAL: GlassTheme = (
-    (35, 49, 76),
-    (24, 34, 54),
-    (46, 64, 98),
-    (31, 44, 69),
-    (80, 108, 156),
-    (38, 53, 80),
-)
+THEME_BLUE: GlassTheme = ((37, 99, 235), (29, 78, 216), (59, 130, 246), (37, 99, 235), (96, 165, 250), (29, 78, 216))
+THEME_EMERALD: GlassTheme = ((4, 120, 87), (6, 95, 70), (5, 150, 105), (4, 120, 87), (52, 211, 153), (6, 95, 70))
+THEME_AMETHYST: GlassTheme = ((124, 58, 237), (91, 33, 182), (139, 92, 246), (109, 40, 217), (196, 181, 253), (91, 33, 182))
+THEME_TEAL: GlassTheme = ((15, 118, 110), (19, 94, 89), (13, 148, 136), (15, 118, 110), (94, 234, 212), (19, 94, 89))
+THEME_RUBY: GlassTheme = ((220, 38, 38), (185, 28, 28), (239, 68, 68), (220, 38, 38), (252, 165, 165), (185, 28, 28))
+THEME_AMBER: GlassTheme = ((180, 83, 9), (146, 64, 14), (194, 98, 12), (161, 75, 10), (252, 211, 77), (146, 64, 14))
+THEME_NEUTRAL: GlassTheme = ((71, 85, 105), (51, 65, 85), (100, 116, 139), (71, 85, 105), (148, 163, 184), (51, 65, 85))
 
 # Fluent / MDL2 Vector Icon Codepoints
 ICO_SCAN = "\uE72C"
@@ -294,13 +246,13 @@ def _enable_high_dpi() -> None:
 
 
 def _apply_win11_glass_window(win: tk.Misc) -> None:
-    """Apply Windows 11 dark caption, rounded window corners, and subtle border tint."""
+    """Apply Windows 11 light caption, rounded window corners, and subtle border tint."""
     try:
         win.update_idletasks()
         hwnd = ctypes.windll.user32.GetParent(win.winfo_id()) or win.winfo_id()
         dwm = ctypes.windll.dwmapi
 
-        dark = ctypes.c_int(1)
+        dark = ctypes.c_int(0)
         for attr in (20, 19):
             dwm.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(dark), ctypes.sizeof(dark))
 
@@ -308,12 +260,12 @@ def _apply_win11_glass_window(win: tk.Misc) -> None:
         corner = ctypes.c_int(2)
         dwm.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(corner), ctypes.sizeof(corner))
 
-        # DWMWA_CAPTION_COLOR = 35 (#0b111e -> COLORREF 0x001E110B)
-        caption_col = ctypes.c_int(0x001E110B)
+        # DWMWA_CAPTION_COLOR = 35 (#e9eef5 -> COLORREF 0x00F5EEE9)
+        caption_col = ctypes.c_int(0x00F5EEE9)
         dwm.DwmSetWindowAttribute(hwnd, 35, ctypes.byref(caption_col), ctypes.sizeof(caption_col))
 
-        # DWMWA_BORDER_COLOR = 34 (#263754 -> COLORREF 0x00543726)
-        border_col = ctypes.c_int(0x00543726)
+        # DWMWA_BORDER_COLOR = 34 (#cbd5e1 -> COLORREF 0x00E1D5CB)
+        border_col = ctypes.c_int(0x00E1D5CB)
         dwm.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(border_col), ctypes.sizeof(border_col))
     except Exception:  # noqa: BLE001
         pass
@@ -487,9 +439,9 @@ class GlassButton(tk.Canvas):
     def _redraw(self) -> None:
         self.delete("all")
         if not self._enabled:
-            top_c, bot_c = (24, 33, 50), (19, 26, 40)
-            rim_t, rim_b = (42, 56, 82), (30, 41, 62)
-            fg = FG_DISABLED
+            top_c, bot_c = (226, 232, 240), (219, 226, 236)
+            rim_t, rim_b = (203, 213, 225), (193, 204, 218)
+            fg = "#7b8aa0"
         elif self._hovered:
             top_c, bot_c = self._theme[2], self._theme[3]
             rim_t, rim_b = self._theme[4], self._theme[5]
@@ -557,8 +509,8 @@ class GlassSwitch(tk.Canvas):
             t_top, t_bot, r_top, r_bot = self._theme[0], self._theme[1], self._theme[4], self._theme[5]
             lbl_col = FG_PRIMARY
         else:
-            t_top, t_bot = (22, 31, 49), (16, 23, 38)
-            r_top, r_bot = (45, 62, 92), (34, 48, 72)
+            t_top, t_bot = (176, 190, 210), (160, 175, 197)
+            r_top, r_bot = (148, 163, 184), (126, 142, 166)
             lbl_col = FG_SECONDARY
 
         rad = self._track_h // 2 - 1
@@ -696,24 +648,24 @@ class GlassSegmentedNav(tk.Canvas):
                     sw,
                     self._seg_h,
                     self._s(9),
-                    (40, 60, 96),
-                    (26, 40, 66),
-                    (98, 142, 212),
-                    (42, 62, 96),
+                    (255, 255, 255),
+                    (246, 249, 253),
+                    (170, 196, 240),
+                    (190, 207, 232),
                 )
                 p_img = tk.PhotoImage(data=pill_png)
                 self._pill_photos.append(p_img)
                 self.create_image(x0, self._pad_outer, anchor="nw", image=p_img)
-                ic_col, tx_col = "#38bdf8", "#ffffff"
+                ic_col, tx_col = "#2563eb", FG_PRIMARY
             elif is_hov:
                 pill_png = _make_glass_png(
                     sw,
                     self._seg_h,
                     self._s(9),
-                    (24, 35, 56),
-                    (20, 29, 48),
-                    (48, 68, 102),
-                    (32, 46, 72),
+                    (240, 244, 250),
+                    (234, 239, 247),
+                    (214, 224, 238),
+                    (206, 217, 232),
                 )
                 p_img = tk.PhotoImage(data=pill_png)
                 self._pill_photos.append(p_img)
@@ -728,6 +680,104 @@ class GlassSegmentedNav(tk.Canvas):
             sx = x0 + (sw - (iw + gap + tw)) // 2
             self.create_text(sx, cy, text=icon, anchor="w", fill=ic_col, font=self._icon_font)
             self.create_text(sx + iw + gap, cy, text=label, anchor="w", fill=tx_col, font=self._text_font)
+
+
+class SidebarNav(tk.Canvas):
+    """Vertical sidebar navigation with icon + label, white active card and accent bar."""
+
+    def __init__(
+        self,
+        parent: tk.Widget,
+        items: list[tuple[str, str, str]],
+        on_select: Callable[[str], None],
+        scale_fn: Callable[[int], int],
+        icon_family: str = "Segoe Fluent Icons",
+        text_family: str = "Segoe UI",
+        outer_bg: str = BG_SIDEBAR,
+    ) -> None:
+        self._s = scale_fn
+        self._items = items
+        self._on_select = on_select
+        self._active = items[0][0]
+        self._hovered: Optional[str] = None
+
+        self._text_font = tkfont.Font(family=text_family, size=10, weight="bold")
+        self._icon_font = tkfont.Font(family=icon_family, size=12)
+
+        self._item_h = max(self._s(44), self._text_font.metrics("linespace") + self._s(20))
+        self._gap = self._s(6)
+        self._margin = self._s(10)
+        label_w = max(self._text_font.measure(lbl) for _, _, lbl in items)
+        total_w = self._margin * 2 + self._s(16) + self._icon_font.measure("\uE700") + self._s(12) + label_w + self._s(16)
+        total_h = len(items) * (self._item_h + self._gap) + self._margin
+        super().__init__(parent, width=total_w, height=total_h, bg=outer_bg, highlightthickness=0, bd=0, cursor="hand2")
+        self._pw = total_w
+        self._photos: list[tk.PhotoImage] = []
+
+        self.bind("<Motion>", self._on_motion)
+        self.bind("<Leave>", self._on_leave)
+        self.bind("<Button-1>", self._on_click)
+        self._redraw()
+
+    def set_active(self, key: str) -> None:
+        if self._active != key:
+            self._active = key
+            self._redraw()
+
+    def _key_at(self, y: int) -> Optional[str]:
+        for idx, (key, _i, _l) in enumerate(self._items):
+            y0 = idx * (self._item_h + self._gap)
+            if y0 <= y <= y0 + self._item_h:
+                return key
+        return None
+
+    def _on_motion(self, event: tk.Event) -> None:  # type: ignore[type-arg]
+        hit = self._key_at(event.y)
+        if hit != self._hovered:
+            self._hovered = hit
+            self._redraw()
+
+    def _on_leave(self, _e: object) -> None:
+        if self._hovered is not None:
+            self._hovered = None
+            self._redraw()
+
+    def _on_click(self, event: tk.Event) -> None:  # type: ignore[type-arg]
+        hit = self._key_at(event.y)
+        if hit and hit != self._active:
+            self._active = hit
+            self._redraw()
+            self._on_select(hit)
+
+    def _redraw(self) -> None:
+        self.delete("all")
+        self._photos.clear()
+        w = self._pw - 2 * self._margin
+        for idx, (key, icon, label) in enumerate(self._items):
+            y0 = idx * (self._item_h + self._gap)
+            is_act = key == self._active
+            is_hov = key == self._hovered and not is_act
+            if is_act or is_hov:
+                if is_act:
+                    png = _make_glass_png(w, self._item_h, self._s(12), (255, 255, 255), (250, 252, 254), (200, 214, 236), (190, 205, 228))
+                else:
+                    png = _make_glass_png(w, self._item_h, self._s(12), (234, 240, 248), (230, 236, 246), (218, 227, 240), (212, 222, 237))
+                img = tk.PhotoImage(data=png)
+                self._photos.append(img)
+                self.create_image(self._margin, y0, anchor="nw", image=img)
+            if is_act:
+                bar_h = self._item_h - self._s(22)
+                self.create_rectangle(
+                    self._margin + self._s(5), y0 + (self._item_h - bar_h) // 2,
+                    self._margin + self._s(8), y0 + (self._item_h + bar_h) // 2,
+                    fill="#2563eb", outline="#2563eb",
+                )
+            cy = y0 + self._item_h // 2
+            ic_col = "#2563eb" if is_act else (FG_SECONDARY if is_hov else FG_MUTED)
+            tx_col = FG_PRIMARY if is_act else (FG_PRIMARY if is_hov else FG_SECONDARY)
+            ix = self._margin + self._s(20)
+            self.create_text(ix, cy, text=icon, anchor="w", fill=ic_col, font=self._icon_font)
+            self.create_text(ix + self._icon_font.measure(icon) + self._s(12), cy, text=label, anchor="w", fill=tx_col, font=self._text_font)
 
 
 class GlassStatCard(tk.Canvas):
@@ -816,10 +866,10 @@ class GlassStatCard(tk.Canvas):
             bsz,
             bsz,
             self._s(11),
-            (min(255, br + 14), min(255, bg + 14), min(255, bb + 14)),
             (br, bg, bb),
+            (max(0, br - 10), max(0, bg - 10), max(0, bb - 10)),
             self._rim_top,
-            (br + 10, bg + 10, bb + 10),
+            (max(0, br - 24), max(0, bg - 24), max(0, bb - 24)),
         )
         self._badge_photo = tk.PhotoImage(data=badge_png)
         self.create_image(bx, by, anchor="nw", image=self._badge_photo)
@@ -886,7 +936,7 @@ class GlassDropdown(tk.Canvas):
         self._menu = tk.Menu(
             self,
             tearoff=0,
-            bg="#152034",
+            bg="#ffffff",
             fg=FG_PRIMARY,
             activebackground="#2563eb",
             activeforeground="#ffffff",
@@ -919,8 +969,8 @@ class GlassDropdown(tk.Canvas):
 
     def _redraw(self) -> None:
         self.delete("all")
-        rim_t = (64, 92, 138) if self._hovered else RGB_RECESSED_RIM_TOP
-        rim_b = (76, 108, 160) if self._hovered else RGB_RECESSED_RIM_BOT
+        rim_t = (96, 165, 250) if self._hovered else RGB_RECESSED_RIM_TOP
+        rim_b = (59, 130, 246) if self._hovered else RGB_RECESSED_RIM_BOT
         png = _make_glass_png(self._pw, self._ph, self._s(8), RGB_RECESSED_TOP, RGB_RECESSED_BOT, rim_t, rim_b)
         self._photo = tk.PhotoImage(data=png)
         self.create_image(0, 0, anchor="nw", image=self._photo)
@@ -932,7 +982,7 @@ class GlassDropdown(tk.Canvas):
             cy,
             text=ICO_CHEVRON,
             anchor="e",
-            fill="#38bdf8",
+            fill="#2563eb",
             font=self._icon_font,
         )
 
@@ -1017,8 +1067,8 @@ class GlassStepper(tk.Canvas):
         self.create_image(0, 0, anchor="nw", image=self._photo)
 
         cy = self._ph // 2
-        dec_col = "#38bdf8" if self._hover_zone == "dec" else FG_SECONDARY
-        inc_col = "#38bdf8" if self._hover_zone == "inc" else FG_SECONDARY
+        dec_col = "#2563eb" if self._hover_zone == "dec" else FG_SECONDARY
+        inc_col = "#2563eb" if self._hover_zone == "inc" else FG_SECONDARY
 
         self.create_text(self._btn_w // 2, cy, text=ICO_MINUS, anchor="center", fill=dec_col, font=self._icon_font)
         self.create_text(self._pw // 2, cy, text=str(self.variable.get()), anchor="center", fill=FG_PRIMARY, font=self._font)
@@ -1044,7 +1094,7 @@ class GlassStatusPill(tk.Canvas):
     ) -> None:
         self._s = scale_fn
         self._text = "IDLE"
-        self._fg = "#38bdf8"
+        self._fg = "#2563eb"
         self._font = tkfont.Font(family=text_family, size=9, weight="bold")
         h = max(self._s(30), self._font.metrics("linespace") + self._s(10))
         w = self._measure_w()
@@ -1072,10 +1122,10 @@ class GlassStatusPill(tk.Canvas):
             self._pw,
             self._ph,
             self._ph // 2 - 1,
-            (24, 35, 56),
-            (17, 25, 42),
-            (58, 84, 126),
-            (32, 46, 72),
+            (255, 255, 255),
+            (246, 249, 252),
+            (196, 207, 222),
+            (186, 198, 214),
         )
         self._photo = tk.PhotoImage(data=png)
         self.create_image(0, 0, anchor="nw", image=self._photo)
@@ -1123,10 +1173,10 @@ class GlassProgressBar(tk.Canvas):
             self._pw,
             self._ph,
             rad,
-            (11, 17, 30),
-            (14, 21, 36),
-            (30, 44, 68),
-            (40, 56, 86),
+            (214, 222, 234),
+            (222, 229, 239),
+            (196, 207, 222),
+            (204, 214, 228),
         )
         self._trough_photo = tk.PhotoImage(data=trough_png)
         self.create_image(0, 0, anchor="nw", image=self._trough_photo)
@@ -1138,9 +1188,9 @@ class GlassProgressBar(tk.Canvas):
                 fw,
                 self._ph,
                 rad,
-                (56, 189, 248),
+                (59, 130, 246),
                 (37, 99, 235),
-                (148, 226, 255),
+                (147, 197, 253),
                 (37, 99, 235),
             )
             self._fill_photo = tk.PhotoImage(data=fill_png)
@@ -1260,13 +1310,13 @@ class OneClickRootGUI:
         sw = self.root.winfo_screenwidth()
         sh = self.root.winfo_screenheight()
 
-        target_w = min(self._s(1430), int(sw * 0.94))
+        target_w = min(self._s(1560), int(sw * 0.95))
         target_h = min(self._s(810), int(sh * 0.87))
         pos_x = max(0, (sw - target_w) // 2)
         pos_y = max(0, (sh - target_h) // 2 - self._s(16))
 
         self.root.geometry(f"{target_w}x{target_h}+{pos_x}+{pos_y}")
-        self.root.minsize(min(self._s(1020), int(sw * 0.75)), min(self._s(600), int(sh * 0.68)))
+        self.root.minsize(min(self._s(1180), int(sw * 0.8)), min(self._s(620), int(sh * 0.7)))
         self.root.configure(bg=BG_APP)
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         _apply_win11_glass_window(self.root)
@@ -1291,7 +1341,7 @@ class OneClickRootGUI:
         style.configure(
             "Treeview.Heading",
             background=BG_GLASS_DEEP,
-            foreground="#94a8c6",
+            foreground="#475569",
             padding=(self._s(8), self._s(7)),
             font=(self.text_family, 9, "bold"),
             borderwidth=0,
@@ -1299,26 +1349,26 @@ class OneClickRootGUI:
         )
         style.map(
             "Treeview.Heading",
-            background=[("active", "#18243b")],
+            background=[("active", "#d5deea")],
             foreground=[("active", FG_PRIMARY)],
         )
         style.map(
             "Treeview",
-            background=[("selected", "#1e3f8a")],
-            foreground=[("selected", "#ffffff")],
+            background=[("selected", "#cfe0fb")],
+            foreground=[("selected", FG_PRIMARY)],
         )
 
         for orient in ("Vertical", "Horizontal"):
             style.configure(
                 f"{orient}.TScrollbar",
-                background="#253654",
+                background="#c3cddb",
                 troughcolor=BG_GLASS_DEEP,
                 bordercolor=BG_GLASS_DEEP,
                 arrowcolor=FG_MUTED,
                 relief="flat",
                 width=self._s(9),
             )
-            style.map(f"{orient}.TScrollbar", background=[("active", "#364f7a")])
+            style.map(f"{orient}.TScrollbar", background=[("active", "#a5b3c7")])
 
     # ------------------------------------------------------------------
     # Frosted Glass Layout Construction
@@ -1326,61 +1376,32 @@ class OneClickRootGUI:
     def _build_layout(self) -> None:
         pad_x = self._s(18)
 
-        # 1. Floating Top Header + Segmented Pill Switcher + Status Capsule
-        header = tk.Frame(self.root, bg=BG_APP, padx=pad_x, pady=self._s(12))
-        header.pack(fill="x")
+        # 0. Left sidebar (brand + vertical navigation) and right main area
+        sidebar = tk.Frame(self.root, bg=BG_SIDEBAR)
+        sidebar.pack(side="left", fill="y")
+        tk.Frame(self.root, bg=BORDER_SUBTLE, width=1).pack(side="left", fill="y")
+        main_area = tk.Frame(self.root, bg=BG_APP)
+        main_area.pack(side="left", fill="both", expand=True)
 
-        # Left Brand Emblem
-        brand = tk.Frame(header, bg=BG_APP)
-        brand.pack(side="left")
-
-        bsz = self._s(38)
-        emblem = tk.Canvas(brand, width=bsz, height=bsz, bg=BG_APP, highlightthickness=0, bd=0)
+        brand = tk.Frame(sidebar, bg=BG_SIDEBAR, padx=self._s(16), pady=self._s(18))
+        brand.pack(fill="x")
+        bsz = self._s(40)
+        emblem = tk.Canvas(brand, width=bsz, height=bsz, bg=BG_SIDEBAR, highlightthickness=0, bd=0)
         emblem.pack(side="left", padx=(0, self._s(11)))
-        brand_png = _make_glass_png(
-            bsz,
-            bsz,
-            self._s(11),
-            (41, 118, 242),
-            (25, 76, 184),
-            (132, 188, 255),
-            (36, 94, 204),
-        )
+        brand_png = _make_glass_png(bsz, bsz, self._s(12), (59, 130, 246), (29, 78, 216), (147, 197, 253), (29, 78, 216))
         self._brand_photo = tk.PhotoImage(data=brand_png)
         emblem.create_image(0, 0, anchor="nw", image=self._brand_photo)
-        emblem.create_text(
-            bsz // 2,
-            bsz // 2,
-            text=ICO_BOLT,
-            anchor="center",
-            fill="#ffffff",
-            font=(self.icon_family, 13),
-        )
+        emblem.create_text(bsz // 2, bsz // 2, text=ICO_BOLT, anchor="center", fill="#ffffff", font=(self.icon_family, 14))
 
-        title_col = tk.Frame(brand, bg=BG_APP)
+        title_col = tk.Frame(brand, bg=BG_SIDEBAR)
         title_col.pack(side="left")
-        tk.Label(
-            title_col,
-            text="OneClickRoot",
-            bg=BG_APP,
-            fg=FG_PRIMARY,
-            font=(self.display_family, 13, "bold"),
-        ).pack(anchor="w")
-        tk.Label(
-            title_col,
-            text="Samsung Galaxy A04  •  Auto-BIT & HOME_CSC Safe Flasher",
-            bg=BG_APP,
-            fg=FG_MUTED,
-            font=(self.text_family, 8),
-        ).pack(anchor="w")
+        tk.Label(title_col, text="OneClickRoot", bg=BG_SIDEBAR, fg=FG_PRIMARY, font=(self.display_family, 13, "bold")).pack(anchor="w")
+        tk.Label(title_col, text="Galaxy A04 Mass-Root", bg=BG_SIDEBAR, fg=FG_MUTED, font=(self.text_family, 8)).pack(anchor="w")
 
-        # Far-right Status Pill
-        self.status_badge = GlassStatusPill(header, scale_fn=self._s, text_family=self.text_family, outer_bg=BG_APP)
-        self.status_badge.pack(side="right", anchor="center", padx=(self._s(14), 0))
+        tk.Frame(sidebar, bg=BORDER_SUBTLE, height=1).pack(fill="x", padx=self._s(14), pady=(0, self._s(12)))
 
-        # Center-right Segmented Glass Tab Navigation
-        self.seg_nav = GlassSegmentedNav(
-            header,
+        self.seg_nav = SidebarNav(
+            sidebar,
             items=[
                 ("devices", ICO_PHONE, "Devices & Flash"),
                 ("firmware", ICO_PACKAGE, "Firmware Repo"),
@@ -1390,12 +1411,38 @@ class OneClickRootGUI:
             scale_fn=self._s,
             icon_family=self.icon_family,
             text_family=self.text_family,
-            outer_bg=BG_APP,
+            outer_bg=BG_SIDEBAR,
         )
-        self.seg_nav.pack(side="right", anchor="center")
+        self.seg_nav.pack(anchor="n", padx=0)
+
+        tk.Label(
+            sidebar,
+            text="Auto-BIT  •  HOME_CSC Safe\nAnti-Rollback aktif",
+            bg=BG_SIDEBAR,
+            fg=FG_SECONDARY,
+            justify="left",
+            font=(self.text_family, 8),
+        ).pack(side="bottom", anchor="w", padx=self._s(18), pady=self._s(16))
+
+        # 1. Top bar: page title + status capsule
+        header = tk.Frame(main_area, bg=BG_APP, padx=pad_x, pady=self._s(14))
+        header.pack(fill="x")
+        self.page_title_var = tk.StringVar(value="Devices & Flash")
+        title_box = tk.Frame(header, bg=BG_APP)
+        title_box.pack(side="left")
+        tk.Label(title_box, textvariable=self.page_title_var, bg=BG_APP, fg=FG_PRIMARY, font=(self.display_family, 17, "bold")).pack(anchor="w")
+        tk.Label(
+            title_box,
+            text="Samsung Galaxy A04  •  Auto-BIT & HOME_CSC Safe Flasher",
+            bg=BG_APP,
+            fg=FG_MUTED,
+            font=(self.text_family, 9),
+        ).pack(anchor="w")
+        self.status_badge = GlassStatusPill(header, scale_fn=self._s, text_family=self.text_family, outer_bg=BG_APP)
+        self.status_badge.pack(side="right", anchor="center")
 
         # 2. Four Floating Frosted Glass KPI Cards
-        kpi_row = tk.Frame(self.root, bg=BG_APP, padx=pad_x)
+        kpi_row = tk.Frame(main_area, bg=BG_APP, padx=pad_x)
         kpi_row.pack(fill="x", pady=(0, self._s(10)))
         for idx in range(4):
             kpi_row.columnconfigure(idx, weight=1, uniform="kpi")
@@ -1407,9 +1454,9 @@ class OneClickRootGUI:
             title="HP Terdeteksi",
             value="0 Device",
             subtitle="Menunggu scan USB Hub",
-            accent_hex="#38bdf8",
-            badge_rgb=(18, 52, 86),
-            rim_accent_rgb=(72, 146, 214),
+            accent_hex="#2563eb",
+            badge_rgb=(219, 234, 254),
+            rim_accent_rgb=(147, 197, 253),
             scale_fn=self._s,
             icon_family=self.icon_family,
             text_family=self.text_family,
@@ -1422,9 +1469,9 @@ class OneClickRootGUI:
             title="Bootloader Status",
             value="0 Unlocked",
             subtitle="0 Locked  •  0 Unknown",
-            accent_hex="#34d399",
-            badge_rgb=(16, 62, 52),
-            rim_accent_rgb=(66, 168, 128),
+            accent_hex="#047857",
+            badge_rgb=(209, 250, 229),
+            rim_accent_rgb=(110, 231, 183),
             scale_fn=self._s,
             icon_family=self.icon_family,
             text_family=self.text_family,
@@ -1437,9 +1484,9 @@ class OneClickRootGUI:
             title="Root & Kitsune",
             value="0 Rooted",
             subtitle="0 Kitsune Mask aktif",
-            accent_hex="#c084fc",
-            badge_rgb=(48, 32, 88),
-            rim_accent_rgb=(134, 102, 214),
+            accent_hex="#7e22ce",
+            badge_rgb=(237, 233, 254),
+            rim_accent_rgb=(196, 181, 253),
             scale_fn=self._s,
             icon_family=self.icon_family,
             text_family=self.text_family,
@@ -1452,9 +1499,9 @@ class OneClickRootGUI:
             title="Firmware Ready",
             value="0 BIT Set",
             subtitle="HOME_CSC Guard aktif",
-            accent_hex="#fbbf24",
-            badge_rgb=(68, 48, 20),
-            rim_accent_rgb=(176, 132, 62),
+            accent_hex="#b45309",
+            badge_rgb=(254, 243, 199),
+            rim_accent_rgb=(252, 211, 77),
             scale_fn=self._s,
             icon_family=self.icon_family,
             text_family=self.text_family,
@@ -1462,13 +1509,13 @@ class OneClickRootGUI:
         self.card_fw.grid(row=0, column=3, sticky="ew")
 
         # 3. Frosted Glass Command Deck (Actions + Options)
-        self.cmd_panel = GlassPanel(self.root, scale_fn=self._s, radius=15, pad_x=14, pad_y=10, outer_bg=BG_APP)
+        self.cmd_panel = GlassPanel(main_area, scale_fn=self._s, radius=15, pad_x=14, pad_y=10, outer_bg=BG_APP)
         self.cmd_panel.pack(fill="x", padx=pad_x, pady=(0, self._s(10)))
         self._build_command_deck(self.cmd_panel.body)
         self.cmd_panel.sync_height_to_body()
 
         # 4. Main Frosted Glass Content Card (Hosts Devices / Firmware / Logs pages)
-        self.main_glass = GlassPanel(self.root, scale_fn=self._s, radius=16, pad_x=14, pad_y=12, outer_bg=BG_APP)
+        self.main_glass = GlassPanel(main_area, scale_fn=self._s, radius=16, pad_x=14, pad_y=12, outer_bg=BG_APP)
         self.main_glass.pack(fill="both", expand=True, padx=pad_x, pady=(0, self._s(14)))
 
         self.page_devices = tk.Frame(self.main_glass.body, bg=BG_GLASS_BODY)
@@ -1485,7 +1532,7 @@ class OneClickRootGUI:
         return tk.Menu(
             parent,
             tearoff=0,
-            bg="#152034",
+            bg="#ffffff",
             fg=FG_PRIMARY,
             activebackground="#2563eb",
             activeforeground="#ffffff",
@@ -1650,7 +1697,7 @@ class OneClickRootGUI:
         self.btn_reload_fw.pack(side="right")
 
         # Frosted hairline divider
-        tk.Frame(host, bg="#21314d", height=1).pack(fill="x", pady=(self._s(8), self._s(8)))
+        tk.Frame(host, bg="#d9e0ea", height=1).pack(fill="x", pady=(self._s(8), self._s(8)))
 
         # Row 2: AP & CSC Selectors + Toggle Switches + Backend & Workers
         row2 = tk.Frame(host, bg=BG_GLASS_BODY)
@@ -1759,6 +1806,7 @@ class OneClickRootGUI:
     def _switch_page(self, key: str) -> None:
         self.active_page = key
         self.seg_nav.set_active(key)
+        self.page_title_var.set({"devices": "Devices & Flash", "firmware": "Firmware Repository", "logs": "Activity Logs"}.get(key, key))
         self.page_devices.pack_forget()
         self.page_firmware.pack_forget()
         self.page_logs.pack_forget()
@@ -1774,7 +1822,7 @@ class OneClickRootGUI:
     # Pages Inside Main Frosted Glass Card
     # ------------------------------------------------------------------
     def _build_devices_page(self, parent: tk.Frame) -> None:
-        table_wrap = tk.Frame(parent, bg=ROW_EVEN, highlightthickness=1, highlightbackground="#1f2e48")
+        table_wrap = tk.Frame(parent, bg=ROW_EVEN, highlightthickness=1, highlightbackground="#d3dbe7")
         table_wrap.pack(fill="both", expand=True)
         table_wrap.rowconfigure(0, weight=1)
         table_wrap.columnconfigure(0, weight=1)
@@ -1801,25 +1849,25 @@ class OneClickRootGUI:
         hdr_font = tkfont.Font(family=self.text_family, size=9, weight="bold")
         headings = [
             ("sel", "☑", 34, "center"),
-            ("port", "Port / ID", 64, "w"),
+            ("port", "Port / ID", 84, "w"),
             ("serial", "Serial Number", 98, "w"),
-            ("mode", "Mode", 94, "w"),
+            ("mode", "Mode", 122, "w"),
             ("model", "Model", 68, "center"),
             ("bootloader", "Bootloader", 104, "w"),
             ("bit", "BIT", 38, "center"),
-            ("bl_status", "BL Unlock", 112, "w"),
-            ("root_status", "Root", 86, "w"),
+            ("bl_status", "BL Unlock", 170, "w"),
+            ("root_status", "Root", 118, "w"),
             ("magisk_app", "Kitsune/Magisk", 100, "w"),
             ("csc", "CSC", 42, "center"),
-            ("firmware", "Firmware", 86, "center"),
-            ("status", "Status", 80, "center"),
+            ("firmware", "Firmware", 110, "center"),
+            ("status", "Status", 96, "center"),
             ("progress", "Progress", 60, "e"),
-            ("message", "Keterangan", 190, "w"),
+            ("message", "Keterangan", 260, "w"),
         ]
         for col_id, title, base_w, anchor in headings:
             min_hdr_w = hdr_font.measure(title) + self._s(16)
             col_w = max(self._s(base_w), min_hdr_w)
-            self.dev_tree.heading(col_id, text=title)
+            self.dev_tree.heading(col_id, text=title, anchor=anchor)  # type: ignore[arg-type]
             self.dev_tree.column(
                 col_id,
                 width=col_w,
@@ -1830,13 +1878,13 @@ class OneClickRootGUI:
 
         self.dev_tree.tag_configure("even", background=ROW_EVEN)
         self.dev_tree.tag_configure("odd", background=ROW_ODD)
-        self.dev_tree.tag_configure("unlocked", foreground="#34d399")
-        self.dev_tree.tag_configure("locked", foreground="#f87171")
-        self.dev_tree.tag_configure("unknown", foreground="#fbbf24")
-        self.dev_tree.tag_configure("flashing", foreground="#38bdf8")
-        self.dev_tree.tag_configure("done", foreground="#4ade80")
-        self.dev_tree.tag_configure("failed", foreground="#f87171")
-        self.dev_tree.tag_configure("cancelled", foreground="#fbbf24")
+        self.dev_tree.tag_configure("unlocked", foreground="#047857")
+        self.dev_tree.tag_configure("locked", foreground="#b91c1c")
+        self.dev_tree.tag_configure("unknown", foreground="#b45309")
+        self.dev_tree.tag_configure("flashing", foreground="#2563eb")
+        self.dev_tree.tag_configure("done", foreground="#15803d")
+        self.dev_tree.tag_configure("failed", foreground="#b91c1c")
+        self.dev_tree.tag_configure("cancelled", foreground="#b45309")
 
         yscroll = ttk.Scrollbar(table_wrap, orient="vertical", command=self.dev_tree.yview)
         xscroll = ttk.Scrollbar(table_wrap, orient="horizontal", command=self.dev_tree.xview)
@@ -1863,7 +1911,7 @@ class OneClickRootGUI:
             info_row,
             text=ICO_INFO,
             bg=BG_GLASS_BODY,
-            fg="#38bdf8",
+            fg="#2563eb",
             font=(self.icon_family, 10),
         ).pack(side="left", padx=(0, self._s(7)))
 
@@ -1883,7 +1931,7 @@ class OneClickRootGUI:
             info_row,
             text="0.0%",
             bg=BG_GLASS_BODY,
-            fg="#38bdf8",
+            fg="#2563eb",
             font=("Consolas", 9, "bold"),
         )
         self.pct_label.pack(side="right", padx=(self._s(8), 0))
@@ -1900,7 +1948,7 @@ class OneClickRootGUI:
             top_bar,
             text=ICO_FOLDER,
             bg=BG_GLASS_BODY,
-            fg="#fbbf24",
+            fg="#b45309",
             font=(self.icon_family, 11),
         ).pack(side="left", padx=(0, self._s(8)))
 
@@ -1924,7 +1972,7 @@ class OneClickRootGUI:
             height=30,
         ).pack(side="right")
 
-        fw_box = tk.Frame(parent, bg=ROW_EVEN, highlightthickness=1, highlightbackground="#1f2e48")
+        fw_box = tk.Frame(parent, bg=ROW_EVEN, highlightthickness=1, highlightbackground="#d3dbe7")
         fw_box.pack(fill="both", expand=True)
         fw_box.rowconfigure(0, weight=1)
         fw_box.columnconfigure(0, weight=1)
@@ -1940,11 +1988,11 @@ class OneClickRootGUI:
             ("ap_stock", "AP Bawaan (Stock)", 190, "w"),
             ("cp", "CP Archive", 175, "w"),
             ("home_csc", "HOME_CSC (Aman)", 195, "w"),
-            ("csc_wipe", "CSC (Wipe Data)", 185, "w"),
+            ("csc_wipe", "CSC (Wipe Data)", 210, "w"),
         ]
         for col_id, title, base_w, anchor in fw_headings:
             min_w = hdr_font.measure(title) + self._s(18)
-            self.fw_tree.heading(col_id, text=title)
+            self.fw_tree.heading(col_id, text=title, anchor=anchor)  # type: ignore[arg-type]
             self.fw_tree.column(
                 col_id,
                 width=max(self._s(base_w), min_w),
@@ -1963,13 +2011,13 @@ class OneClickRootGUI:
         fw_y.grid(row=0, column=1, sticky="ns")
         fw_x.grid(row=1, column=0, sticky="ew")
 
-        status_strip = tk.Frame(parent, bg=BG_GLASS_DEEP, highlightthickness=1, highlightbackground="#1f2e48")
+        status_strip = tk.Frame(parent, bg=BG_GLASS_DEEP, highlightthickness=1, highlightbackground="#d3dbe7")
         status_strip.pack(fill="x", pady=(self._s(8), 0))
         self.fw_warn_lbl = tk.Label(
             status_strip,
             text="",
             bg=BG_GLASS_DEEP,
-            fg="#34d399",
+            fg="#047857",
             justify="left",
             anchor="w",
             padx=self._s(12),
@@ -1986,7 +2034,7 @@ class OneClickRootGUI:
             bar,
             text=ICO_CONSOLE,
             bg=BG_GLASS_BODY,
-            fg="#38bdf8",
+            fg="#2563eb",
             font=(self.icon_family, 10),
         ).pack(side="left", padx=(0, self._s(8)))
 
@@ -2022,13 +2070,13 @@ class OneClickRootGUI:
             height=30,
         ).pack(side="right")
 
-        log_box = tk.Frame(parent, bg=BG_GLASS_DEEP, highlightthickness=1, highlightbackground="#1f2e48")
+        log_box = tk.Frame(parent, bg=BG_GLASS_DEEP, highlightthickness=1, highlightbackground="#d3dbe7")
         log_box.pack(fill="both", expand=True)
 
         self.log_text = tk.Text(
             log_box,
             bg=BG_GLASS_DEEP,
-            fg="#e2e8f0",
+            fg="#1e293b",
             insertbackground=FG_PRIMARY,
             relief="flat",
             font=("Consolas", 9),
@@ -2042,15 +2090,15 @@ class OneClickRootGUI:
         log_scroll.pack(side="right", fill="y")
 
         self.log_text.tag_configure("ts", foreground="#64748b")
-        self.log_text.tag_configure("ok", foreground="#34d399")
-        self.log_text.tag_configure("warn", foreground="#fbbf24")
-        self.log_text.tag_configure("err", foreground="#f87171")
-        self.log_text.tag_configure("info", foreground="#e2e8f0")
+        self.log_text.tag_configure("ok", foreground="#047857")
+        self.log_text.tag_configure("warn", foreground="#b45309")
+        self.log_text.tag_configure("err", foreground="#b91c1c")
+        self.log_text.tag_configure("info", foreground="#1e293b")
 
     # ------------------------------------------------------------------
     # Helpers & Formatting
     # ------------------------------------------------------------------
-    def _set_status(self, text: str, fg: str = "#38bdf8") -> None:
+    def _set_status(self, text: str, fg: str = "#2563eb") -> None:
         self.status_badge.set_status(text, fg)
 
     def _log(self, msg: str) -> None:
@@ -2147,12 +2195,12 @@ class OneClickRootGUI:
 
         if self.fw_mgr.warnings:
             self.fw_warn_lbl.configure(
-                fg="#fbbf24",
+                fg="#b45309",
                 text=f"Mode Aktif: {mode_summary}\n" + "\n".join(f"• {w}" for w in self.fw_mgr.warnings),
             )
         else:
             self.fw_warn_lbl.configure(
-                fg="#34d399",
+                fg="#047857",
                 text=f"Mode Aktif: {mode_summary}  |  Semua folder firmware valid.",
             )
 
@@ -2588,7 +2636,7 @@ class OneClickRootGUI:
         self._run_identify_devices(targets)
 
     def _run_identify_devices(self, targets: list[DeviceInfo]) -> None:
-        self._set_status("IDENTIFYING", "#2dd4bf")
+        self._set_status("IDENTIFYING", "#0f766e")
         self._log(f"Mengirim sinyal Identify ke {len(targets)} HP...")
 
         def worker() -> None:
@@ -2617,7 +2665,7 @@ class OneClickRootGUI:
         if not messagebox.askyesno("Konfirmasi Reboot", f"Reboot {len(targets)} HP terpilih ke {t_label}?"):
             return
 
-        self._set_status(f"REBOOTING ({mode_target.upper()})", "#fbbf24")
+        self._set_status(f"REBOOTING ({mode_target.upper()})", "#b45309")
         self._log(f"Mengirim perintah Reboot -> {t_label} ke {len(targets)} HP...")
 
         def worker() -> None:
@@ -2686,7 +2734,7 @@ class OneClickRootGUI:
 
     def _install_apk_for_devices(self, targets: list[DeviceInfo], apk_path: str, *, is_kitsune: bool = False) -> None:
         apk_name = Path(apk_path).name
-        self._set_status("INSTALLING APK", "#c084fc")
+        self._set_status("INSTALLING APK", "#7e22ce")
         self.btn_tools.configure(state="disabled")
         self._log(f"Menginstall {apk_name} ke {len(targets)} HP via ADB...")
 
@@ -2736,7 +2784,7 @@ class OneClickRootGUI:
 
         hdr = tk.Frame(frame, bg=BG_GLASS_BODY)
         hdr.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, self._s(12)))
-        tk.Label(hdr, text=ICO_WIFI, bg=BG_GLASS_BODY, fg="#2dd4bf", font=(self.icon_family, 12)).pack(
+        tk.Label(hdr, text=ICO_WIFI, bg=BG_GLASS_BODY, fg="#0f766e", font=(self.icon_family, 12)).pack(
             side="left", padx=(0, self._s(8))
         )
         tk.Label(
@@ -2853,7 +2901,7 @@ class OneClickRootGUI:
         ssid_entry.focus_set()
 
     def _run_mass_wifi_connect(self, targets: list[DeviceInfo], ssid: str, password: str, security: str) -> None:
-        self._set_status("CONNECTING WIFI", "#2dd4bf")
+        self._set_status("CONNECTING WIFI", "#0f766e")
         self.btn_tools.configure(state="disabled")
         self._log(f"Menghubungkan {len(targets)} HP ADB ke WiFi '{ssid}' ({security})...")
 
@@ -2877,7 +2925,7 @@ class OneClickRootGUI:
         if self.is_scanning or self.is_flashing:
             return
         self.is_scanning = True
-        self._set_status("SCANNING", "#fbbf24")
+        self._set_status("SCANNING", "#b45309")
         self.btn_scan.configure(state="disabled")
 
         def worker() -> None:
@@ -3010,14 +3058,14 @@ class OneClickRootGUI:
             self._log(
                 f"Stop Queue aktif: {cancelled_n} antrean dibatalkan (worker yang sedang menulis partisi diselesaikan aman agar HP tidak brick)."
             )
-            self._set_status("STOPPING", "#fbbf24")
+            self._set_status("STOPPING", "#b45309")
             stopped_any = True
 
         self._release_watch_orchestrator()
         if not self.is_flashing and not self.watch_active:
             self.btn_stop.configure(state="disabled")
             if stopped_any:
-                self._set_status("STOPPED", "#fbbf24")
+                self._set_status("STOPPED", "#b45309")
 
     def _start_orchestrator(
         self,
@@ -3041,7 +3089,7 @@ class OneClickRootGUI:
         self.is_flashing = True
         self.btn_stop.configure(state="normal")
         self.btn_retry.configure(state="disabled")
-        self._set_status(f"FLASHING ({backend.name})", "#38bdf8")
+        self._set_status(f"FLASHING ({backend.name})", "#2563eb")
 
         self.orch = MassFlashOrchestrator(
             self.cfg,
@@ -3070,7 +3118,7 @@ class OneClickRootGUI:
             )
             self.btn_watch.set_appearance(text="Watch: ON", theme=THEME_RUBY)
             self.btn_stop.configure(state="normal")
-            self._set_status(f"WATCHING ({backend.name})", "#34d399")
+            self._set_status(f"WATCHING ({backend.name})", "#047857")
             self._log(f"Watch Mode AKTIF (backend={backend.name}). Colok HP ke USB Hub untuk auto-flash.")
             threading.Thread(target=self._watch_loop, daemon=True).start()
         else:
@@ -3079,7 +3127,7 @@ class OneClickRootGUI:
             self._release_watch_orchestrator()
             if not self.is_flashing:
                 self.btn_stop.configure(state="disabled")
-                self._set_status("IDLE", "#38bdf8")
+                self._set_status("IDLE", "#2563eb")
             self._log("Watch Mode dihentikan.")
 
     def _release_watch_orchestrator(self) -> None:
@@ -3090,7 +3138,7 @@ class OneClickRootGUI:
         if jobs and not all(j.status in TERMINAL_JOB_STATUSES for j in jobs):
             self.is_flashing = True  # poll tick shuts down once all jobs finish
             self.btn_stop.configure(state="normal")
-            self._set_status(f"FLASHING ({self.orch.backend.name})", "#38bdf8")
+            self._set_status(f"FLASHING ({self.orch.backend.name})", "#2563eb")
             return
         self.orch.shutdown(wait=False)
         self.orch = None
@@ -3123,7 +3171,7 @@ class OneClickRootGUI:
                 self._last_jobs_by_id.clear()
                 devs = payload if isinstance(payload, list) else []
                 self._render_scanned_devices(devs, reset_selection=True)
-                self._set_status("IDLE", "#38bdf8")
+                self._set_status("IDLE", "#2563eb")
                 if devs:
                     for d in devs:
                         self._log(
@@ -3137,25 +3185,25 @@ class OneClickRootGUI:
                 self.selected_ids.add(str(payload))
             elif kind == "apk_done":
                 self.btn_tools.configure(state="normal")
-                self._set_status("IDLE", "#38bdf8")
+                self._set_status("IDLE", "#2563eb")
                 self._render_scanned_devices(self.devices, reset_selection=False)
                 if isinstance(payload, tuple) and len(payload) == 3:
                     ok_n, total_n, apk_name = payload
                     self._log(f"Install '{apk_name}' selesai: {ok_n}/{total_n} HP berhasil.")
             elif kind == "wifi_done":
                 self.btn_tools.configure(state="normal")
-                self._set_status("IDLE", "#38bdf8")
+                self._set_status("IDLE", "#2563eb")
                 if isinstance(payload, tuple) and len(payload) == 3:
                     ok_n, total_n, ssid_name = payload
                     self._log(f"Connect WiFi '{ssid_name}' selesai: {ok_n}/{total_n} HP berhasil.")
             elif kind == "tool_done":
-                self._set_status("IDLE", "#38bdf8")
+                self._set_status("IDLE", "#2563eb")
                 if payload:
                     self._log(str(payload))
             elif kind == "error":
                 self.is_scanning = False
                 self.btn_scan.configure(state="normal")
-                self._set_status("ERROR", "#f87171")
+                self._set_status("ERROR", "#b91c1c")
                 self._log(str(payload))
             elif kind == "log":
                 self._log(str(payload))
@@ -3174,11 +3222,11 @@ class OneClickRootGUI:
                     self.btn_stop.configure(state="disabled")
                     self._update_retry_button_state()
                     if was_cancelled:
-                        self._set_status("STOPPED", "#fbbf24")
+                        self._set_status("STOPPED", "#b45309")
                         self._log(f"Antrean dihentikan. Session log tersimpan: {log_path}")
                     else:
                         has_fail = any(j.status == JobStatus.FAILED for j in jobs)
-                        self._set_status("DONE (WITH ERRORS)" if has_fail else "DONE", "#fbbf24" if has_fail else "#34d399")
+                        self._set_status("DONE (WITH ERRORS)" if has_fail else "DONE", "#b45309" if has_fail else "#047857")
                         self._log(f"Batch selesai. Session log tersimpan: {log_path}")
 
         self.root.after(150, self._poll_ui_tick)
