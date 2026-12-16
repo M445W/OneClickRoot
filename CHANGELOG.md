@@ -2,6 +2,12 @@
 
 Semua perubahan utama pada aplikasi **OneClickRoot (Samsung Galaxy A04 Mass-Root + Auto-BIT + HOME_CSC)** didokumentasikan di file ini.
 
+## [1.5.0] - 2026-12-17
+### Changed
+- **Frosted Glassmorphism Desktop UI**: Desain ulang antarmuka `OneClickRoot.exe` dengan panel kaca *frosted* bersudut membulat (renderer RGBA anti-aliased tanpa dependensi tambahan + *specular top highlight*) serta integrasi *Windows 11 DWM rounded corners & dark caption*.
+- **Komponen Modern & Ikon Vektor (`Segoe Fluent Icons`)**: Ganti tab `Notebook`, checkbox, combobox, dan spinbox kaku dengan *Segmented Glass Pill Navigation*, 4 *Floating Glass KPI Cards*, *Glass Pill Buttons*, *Glass Capsule Switch*, *Glass Dropdown*, *Glass Stepper* (`1–20` workers), *Rounded Capsule Progress Bar*, serta ikon vektor native Windows (`Segoe Fluent Icons` / `Segoe MDL2 Assets`).
+- **Responsif High-DPI (100%–250%+ / 4K)**: Ukuran jendela, tinggi baris tabel, dan lebar seluruh tombol/kontrol kini dihitung dinamis dari `dpi_scale` dan metrik piksel font sehingga bebas teks terpotong di layar laptop resolusi tinggi.
+
 ## [1.4.0] - 2026-12-17
 ### Added
 - **Connect WiFi Massal (ADB)**: Tombol `Connect WiFi (ADB)` dengan popup input `SSID`, `Password` (aman karakter khusus seperti `!`, `@`, `$`), dan pilihan keamanan `auto` (`wpa2`/`wpa3`), `wpa2`, `wpa3`, atau `open` yang dikirim paralel ke semua HP ADB.
