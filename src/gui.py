@@ -298,11 +298,6 @@ class OneClickRootGUI:
         )
         self.btn_watch.pack(side="left", padx=(0, 8))
 
-        self.btn_sim = self._make_btn(
-            toolbar, "Simulasi (Dry-Run)", self.on_simulate_clicked, bg=ACCENT_AMBER, hover_bg="#b45309"
-        )
-        self.btn_sim.pack(side="left", padx=(0, 8))
-
         self.btn_reload_fw = self._make_btn(
             toolbar, "Reload Firmware", self.on_reload_firmware, bg="#334155", hover_bg="#475569"
         )
@@ -1213,8 +1208,8 @@ class OneClickRootGUI:
 
     def _run_self_test(self) -> None:
         """Automated smoke-test for headless verification of compiled GUI .exe."""
-        self.on_simulate_clicked()
-        self.root.after(1600, self.on_close)
+        self._render_scanned_devices(build_simulated_devices())
+        self.root.after(400, self.on_close)
 
     def on_close(self) -> None:
         self.watch_active = False

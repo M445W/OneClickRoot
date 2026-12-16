@@ -248,14 +248,18 @@ class HybridDetector:
         return "'" + val.replace("'", "'\"'\"'") + "'"
 
     @classmethod
-    def _build_wifi_connect_cmd(cls, ssid: str, password: str = "", security: str = "wpa2") -> str:
-        """Build Android `cmd wifi connect-network` shell command."""
+    def _build_wifi_connect_cmd(cls, ssid: str, password: str = "", security: str = "wpa2", use_root: bool = False) -> str:
+        """Build Android `cmd wifi connect-network` shell command (optionally wrapped in `su -c`)."""
         sec = security.strip().lower()
         q_ssid = cls._sh_quote(ssid)
         if sec == "open" or not password:
-            return f"cmd wifi connect-network {q_ssid} open"
-        q_pass = cls._sh_quote(password)
-        return f"cmd wifi connect-network {q_ssid} {sec} {q_pass}"
+            base = f"cmd wifi connect-network {q_ssid} open"
+        else:
+            q_pass = cls._sh_quote(password)
+            base = f"cmd wifi connect-network {q_ssid} {sec} {q_pass}"
+        if use_root:
+            return f"su -c {cls._sh_quote(base)}"
+        return base
 
     def connect_wifi_adb(
         self,
@@ -264,7 +268,7 @@ class HybridDetector:
         password: str = "",
         security: str = "auto",
     ) -> tuple[bool, str]:
-        """Enable WiFi and connect to an SSID via ADB on Android 11+."""
+        """Enable WiFi and connect to an SSID via ADB (uses `su -c` for UID 0 on Samsung Android 13+)."""
         if not self.adb_bin:
             return False, "adb.exe tidak ditemukan"
         if not ssid.strip():
@@ -275,23 +279,34 @@ class HybridDetector:
         self._run_adb(["-s", adb_serial, "shell", "svc", "wifi", "enable"], timeout=8)
         time.sleep(1.5)
 
+        has_su = bool(self._run_adb(["-s", adb_serial, "shell", "command -v su 2>/dev/null"], timeout=5))
         sec_modes = ["wpa2", "wpa3"] if security.strip().lower() == "auto" else [security.strip().lower()]
+        root_attempts = [True, False] if has_su else [False]
+
         last_err = ""
-        for sec in sec_modes:
-            cmd = self._build_wifi_connect_cmd(ssid, password=password, security=sec)
-            proc = subprocess.run(
-                [self.adb_bin, "-s", adb_serial, "shell", cmd],
-                capture_output=True,
-                text=True,
-                timeout=15,
-                check=False,
-                creationflags=_NO_WINDOW,
+        for use_root in root_attempts:
+            for sec in sec_modes:
+                cmd = self._build_wifi_connect_cmd(ssid, password=password, security=sec, use_root=use_root)
+                proc = subprocess.run(
+                    [self.adb_bin, "-s", adb_serial, "shell", cmd],
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                    check=False,
+                    creationflags=_NO_WINDOW,
+                )
+                out = (proc.stdout + " " + proc.stderr).strip()
+                low = out.lower()
+                if proc.returncode == 0 and "fail" not in low and "error" not in low and "exception" not in low:
+                    mode_tag = f"{sec}, root" if use_root else sec
+                    return True, f"Terhubung ke '{ssid}' ({mode_tag})"
+                last_err = out or f"rc={proc.returncode}"
+
+        if "uid 2000" in last_err.lower() or "securityexception" in last_err.lower():
+            return (
+                False,
+                f"Gagal connect '{ssid}': butuh akses Root (UID 0). Pastikan HP sudah di-root & izinkan Shell di Kitsune/Magisk.",
             )
-            out = (proc.stdout + " " + proc.stderr).strip()
-            low = out.lower()
-            if proc.returncode == 0 and "fail" not in low and "error" not in low and "exception" not in low:
-                return True, f"Terhubung ke '{ssid}' ({sec})"
-            last_err = out or f"rc={proc.returncode}"
         return False, f"Gagal connect '{ssid}': {last_err}"
 
     @staticmethod
