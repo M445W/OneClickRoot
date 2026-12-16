@@ -1,0 +1,52 @@
+# Konfigurasi Mass-Root Samsung Galaxy A04 (OneClickRoot)
+
+# Backend flasher:
+# - "loke_serial" : Native Windows (protokol Odin/LOKE langsung via COM port, tanpa WSL)
+# - "thor_cli"    : Wrapper Thor CLI (butuh tools/thor.exe atau thor di PATH)
+# - "odin4_cli"   : Official Samsung Odin4 CLI (Linux / WSL2)
+# - "dry_run"     : Simulasi aman tanpa flashing ke HP fisik
+backend: "loke_serial"
+
+# Model Samsung yang diizinkan untuk di-flash (safety guard)
+allowed_models:
+  - "SM-A045F"
+  - "SM-A045M"
+
+# Direktori firmware (struktur: firmware/<MODEL>/BIT_<X>/)
+firmware_dir: "firmware"
+
+# Direktori binary eksternal (adb.exe, thor.exe, odin4, lz4.exe)
+tools_dir: "tools"
+
+# Direktori log hasil flashing
+logs_dir: "logs"
+
+# Pengaturan flashing
+flashing:
+  # WAJIB true agar selalu menggunakan HOME_CSC dan menolak CSC_ biasa (keep data)
+  require_home_csc: true
+  # Tolak flash jika BIT firmware < BIT HP (anti-rollback protection)
+  strict_bit_match: true
+  # Izinkan upgrade BIT jika exact BIT tidak ada (false = harus exact BIT yang sama)
+  allow_higher_bit: false
+  # Jumlah maksimal HP yang di-flash bersamaan secara paralel
+  max_workers: 4
+  # Auto reboot setelah flash selesai
+  auto_reboot: true
+  # Timeout per operasi (detik)
+  reboot_download_timeout: 45
+  serial_timeout: 10
+
+# Pengaturan deteksi Hybrid (urutan prioritas)
+detection:
+  enable_adb: true
+  enable_modem_at: true
+  enable_download_dvif: true
+  poll_interval_sec: 2.0
+
+# Path binary opsional (kosongkan untuk auto-detect dari tools/ atau PATH)
+binaries:
+  adb: ""
+  thor: ""
+  odin4: ""
+  lz4: ""

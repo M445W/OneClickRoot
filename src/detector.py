@@ -1,0 +1,580 @@
+"""Hybrid Samsung device detector: ADB + Modem AT (AT+DEVCONINFO) + Download Mode (DVIF)."""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import time
+from typing import Optional
+
+import serial
+from serial.tools import list_ports
+
+from .bit_parser import normalize_model, parse_bit_from_version
+from .config import AppConfig
+from .models import BootloaderStatus, DeviceInfo, DeviceMode, MagiskAppStatus, RootStatus
+from .port_locks import get_port_lock, is_port_flashing
+
+SAMSUNG_VID = 0x04E8
+# Common Samsung USB PIDs:
+# 0x685D = Download Mode (Odin/LOKE)
+# 0x6860 / 0x6861 / 0x6862 / 0x6863 = Normal Mode (MTP/ADB/Modem)
+DOWNLOAD_MODE_PIDS = {0x685D}
+
+
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+class HybridDetector:
+    """Detects Samsung devices across ADB, Normal Modem AT, and Download Mode COM ports."""
+
+    def __init__(self, config: AppConfig) -> None:
+        self.config = config
+        self.adb_bin = config.resolve_binary("adb")
+
+    def scan_all(self) -> list[DeviceInfo]:
+        """Run all enabled detection methods and return deduplicated device list."""
+        devices: list[DeviceInfo] = []
+        seen_ids: set[str] = set()
+        by_serial: dict[str, DeviceInfo] = {}
+
+        if self.config.detection.enable_adb and self.adb_bin:
+            for dev in self._scan_adb():
+                if dev.device_id not in seen_ids:
+                    devices.append(dev)
+                    seen_ids.add(dev.device_id)
+                    if dev.serial_number:
+                        by_serial[dev.serial_number.upper()] = dev
+
+        if self.config.detection.enable_download_dvif or self.config.detection.enable_modem_at:
+            for dev in self._scan_serial_ports():
+                sn_key = dev.serial_number.upper() if dev.serial_number else ""
+                # Merge Modem AT COM port into existing ADB entry for the same physical phone
+                if (
+                    dev.mode == DeviceMode.MODEM_NORMAL
+                    and sn_key
+                    and sn_key in by_serial
+                    and by_serial[sn_key].mode in (DeviceMode.ADB_NORMAL, DeviceMode.ADB_UNAUTHORIZED)
+                ):
+                    existing = by_serial[sn_key]
+                    existing.com_port = existing.com_port or dev.com_port
+                    if existing.mode == DeviceMode.ADB_UNAUTHORIZED and dev.model:
+                        existing.model = dev.model
+                        existing.bootloader = dev.bootloader
+                        existing.bit_char = dev.bit_char
+                        existing.bit_num = dev.bit_num
+                        existing.csc = dev.csc
+                    continue
+
+                if dev.device_id not in seen_ids:
+                    devices.append(dev)
+                    seen_ids.add(dev.device_id)
+                    if sn_key:
+                        by_serial[sn_key] = dev
+
+        return devices
+
+    # ------------------------------------------------------------------
+    # 1. ADB Detection (Normal Mode + USB Debugging ON)
+    # ------------------------------------------------------------------
+    def _run_adb(self, args: list[str], timeout: int = 8) -> str:
+        if not self.adb_bin:
+            return ""
+        proc = subprocess.run(
+            [self.adb_bin, *args],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            creationflags=_NO_WINDOW,
+        )
+        return proc.stdout.strip()
+
+    def _scan_adb(self) -> list[DeviceInfo]:
+        out = self._run_adb(["devices"])
+        if not out:
+            return []
+
+        found: list[DeviceInfo] = []
+        for line in out.splitlines()[1:]:
+            parts = line.split()
+            if len(parts) < 2:
+                continue
+            adb_id, state = parts[0], parts[1]
+            if state in ("unauthorized", "offline"):
+                found.append(
+                    DeviceInfo(
+                        device_id=f"adb:{adb_id}",
+                        mode=DeviceMode.ADB_UNAUTHORIZED,
+                        adb_serial=adb_id,
+                        serial_number=adb_id,
+                        bootloader_status=BootloaderStatus.UNKNOWN,
+                        bootloader_detail="Izinkan popup USB Debugging di HP",
+                    )
+                )
+                continue
+            if state != "device":
+                continue
+            props = self._run_adb(
+                [
+                    "-s",
+                    adb_id,
+                    "shell",
+                    (
+                        "echo MODEL=$(getprop ro.product.model);"
+                        "echo BL=$(getprop ro.bootloader);"
+                        "echo CSC=$(getprop ro.csc.sales_code);"
+                        "echo SN=$(getprop ro.serialno);"
+                        "echo FLASH_LOCKED=$(getprop ro.boot.flash.locked);"
+                        "echo VBMETA=$(getprop ro.boot.vbmeta.device_state);"
+                        "echo VERIFIED=$(getprop ro.boot.verifiedbootstate);"
+                        "echo OEM_ALLOW=$(getprop sys.oem_unlock_allowed);"
+                        "echo SU_BIN=$(command -v su 2>/dev/null || ls /system/bin/su /system/xbin/su /sbin/su /debug_ramdisk/su 2>/dev/null | head -n 1);"
+                        "echo SU_VER=$(su -v 2>/dev/null || magisk -v 2>/dev/null);"
+                        "echo SU_ID=$(su -c id 2>/dev/null);"
+                        "echo PKG_KITSUNE=$(pm list packages io.github.huskydg.magisk 2>/dev/null);"
+                        "echo PKG_MAGISK=$(pm list packages com.topjohnwu.magisk 2>/dev/null)"
+                    ),
+                ]
+            )
+            kv: dict[str, str] = {}
+            for pline in props.splitlines():
+                if "=" in pline:
+                    k, v = pline.split("=", 1)
+                    kv[k.strip().upper()] = v.strip()
+
+            model = normalize_model(kv.get("MODEL", ""))
+            bootloader = kv.get("BL", "").upper()
+            csc = kv.get("CSC", "").upper()
+            serial_number = kv.get("SN", "") or adb_id
+            bl_status, bl_detail = self._parse_adb_bootloader_props(
+                flash_locked=kv.get("FLASH_LOCKED", ""),
+                vbmeta_state=kv.get("VBMETA", ""),
+                verified_state=kv.get("VERIFIED", ""),
+                oem_allowed=kv.get("OEM_ALLOW", ""),
+            )
+            root_status, root_detail, app_status, app_detail = self._parse_adb_root_and_app(
+                su_bin=kv.get("SU_BIN", ""),
+                su_ver=kv.get("SU_VER", ""),
+                su_id=kv.get("SU_ID", ""),
+                pkg_kitsune=kv.get("PKG_KITSUNE", ""),
+                pkg_magisk=kv.get("PKG_MAGISK", ""),
+            )
+
+            bit_char, bit_num = "", -1
+            if bootloader:
+                try:
+                    bit_char, bit_num = parse_bit_from_version(bootloader)
+                except ValueError:
+                    pass
+
+            found.append(
+                DeviceInfo(
+                    device_id=f"adb:{adb_id}",
+                    mode=DeviceMode.ADB_NORMAL,
+                    model=model,
+                    bootloader=bootloader,
+                    bit_char=bit_char,
+                    bit_num=bit_num,
+                    csc=csc,
+                    adb_serial=adb_id,
+                    serial_number=serial_number,
+                    bootloader_status=bl_status,
+                    bootloader_detail=bl_detail,
+                    root_status=root_status,
+                    root_detail=root_detail,
+                    magisk_app_status=app_status,
+                    magisk_app_detail=app_detail,
+                    raw_info=props,
+                )
+            )
+        return found
+
+    @staticmethod
+    def _parse_adb_root_and_app(
+        su_bin: str = "",
+        su_ver: str = "",
+        su_id: str = "",
+        pkg_kitsune: str = "",
+        pkg_magisk: str = "",
+    ) -> tuple[RootStatus, str, MagiskAppStatus, str]:
+        """Determine root state and Kitsune/Magisk app installation from ADB shell output."""
+        su_b = su_bin.strip()
+        su_v = su_ver.strip()
+        su_i = su_id.strip()
+        pk_kit = pkg_kitsune.strip().lower()
+        pk_mag = pkg_magisk.strip().lower()
+
+        if "uid=0" in su_i or su_v or su_b:
+            detail = su_v or ("uid=0" if "uid=0" in su_i else su_b)
+            root_status = RootStatus.ROOTED
+            root_detail = detail
+        else:
+            root_status = RootStatus.NOT_ROOTED
+            root_detail = "Belum root"
+
+        if "io.github.huskydg.magisk" in pk_kit:
+            app_status = MagiskAppStatus.INSTALLED
+            app_detail = "Kitsune Mask"
+        elif "com.topjohnwu.magisk" in pk_mag:
+            app_status = MagiskAppStatus.INSTALLED
+            app_detail = "Magisk"
+        else:
+            app_status = MagiskAppStatus.NOT_INSTALLED
+            app_detail = "Belum terinstall"
+
+        return root_status, root_detail, app_status, app_detail
+
+    def install_apk_adb(self, adb_serial: str, apk_path: str, timeout: int = 120) -> tuple[bool, str]:
+        """Install an APK onto a specific ADB-connected device."""
+        if not self.adb_bin:
+            return False, "adb.exe tidak ditemukan"
+        proc = subprocess.run(
+            [self.adb_bin, "-s", adb_serial, "install", "-r", apk_path],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            creationflags=_NO_WINDOW,
+        )
+        out = (proc.stdout + "\n" + proc.stderr).strip()
+        if proc.returncode == 0 and "success" in out.lower():
+            return True, "Install sukses"
+        return False, out or f"adb install failed (rc={proc.returncode})"
+
+    @staticmethod
+    def _parse_adb_bootloader_props(
+        flash_locked: str = "",
+        vbmeta_state: str = "",
+        verified_state: str = "",
+        oem_allowed: str = "",
+    ) -> tuple[BootloaderStatus, str]:
+        """Determine bootloader lock status from Android/Samsung ADB getprop values."""
+        fl = flash_locked.strip().lower()
+        vb = vbmeta_state.strip().lower()
+        vs = verified_state.strip().lower()
+        oa = oem_allowed.strip().lower()
+
+        if fl == "0" or vb == "unlocked" or vs == "orange":
+            detail = "flash.locked=0" if fl == "0" else (f"vbmeta={vb}" if vb == "unlocked" else f"verified={vs}")
+            return BootloaderStatus.UNLOCKED, detail
+        if fl == "1" or vb == "locked" or vs == "green":
+            if oa == "1":
+                return BootloaderStatus.LOCKED, "OEM toggle ON (belum unlock)"
+            return BootloaderStatus.LOCKED, "flash.locked=1"
+        return BootloaderStatus.UNKNOWN, ""
+
+    def reboot_adb_to_download(self, adb_serial: str) -> bool:
+        """Reboot an ADB-connected device into Download Mode."""
+        if not self.adb_bin:
+            return False
+        proc = subprocess.run(
+            [self.adb_bin, "-s", adb_serial, "reboot", "download"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+            creationflags=_NO_WINDOW,
+        )
+        return proc.returncode == 0
+
+    def reboot_modem_to_download(self, com_port: str) -> bool:
+        """Reboot a powered-on Samsung phone via Modem AT (AT+FUS?) directly into Download Mode."""
+        try:
+            with serial.Serial(com_port, baudrate=115200, timeout=1.5, write_timeout=1.5) as ser:
+                ser.reset_input_buffer()
+                ser.write(b"AT+FUS?\r\n")
+                ser.flush()
+                time.sleep(0.2)
+            return True
+        except (serial.SerialException, OSError):
+            return False
+
+    def wait_for_new_download_port(
+        self,
+        existing_ports: set[str],
+        timeout_sec: int = 45,
+        expected_serial: str = "",
+    ) -> Optional[str]:
+        """Wait for a Samsung Download Mode COM port to appear AND become openable by pyserial."""
+        exp_sn = expected_serial.strip().upper()
+        deadline = time.monotonic() + timeout_sec
+        candidate_port: Optional[str] = None
+
+        while time.monotonic() < deadline:
+            for p in list_ports.comports():
+                if not self._is_samsung_download_port(p):
+                    continue
+                if is_port_flashing(p.device):
+                    continue
+                usb_sn = (getattr(p, "serial_number", "") or "").strip().upper()
+                if exp_sn and usb_sn and exp_sn in usb_sn:
+                    candidate_port = p.device
+                    break
+                if p.device not in existing_ports:
+                    candidate_port = p.device
+                    break
+
+            if candidate_port:
+                # Wait until Windows TapiSrv / Modem PnP finishes initializing the new COM port
+                if self._wait_port_openable(candidate_port, deadline=min(deadline, time.monotonic() + 15.0)):
+                    return candidate_port
+                return candidate_port
+            time.sleep(0.8)
+        return None
+
+    @staticmethod
+    def _wait_port_openable(com_port: str, deadline: float) -> bool:
+        """Poll until COM port can be opened without PermissionError (TapiSrv PnP settle)."""
+        lock = get_port_lock(com_port)
+        while time.monotonic() < deadline:
+            try:
+                with lock:
+                    with serial.Serial(com_port, baudrate=115200, timeout=1.0, write_timeout=1.0):
+                        pass
+                time.sleep(0.25)
+                return True
+            except (serial.SerialException, PermissionError, OSError):
+                time.sleep(0.7)
+        return False
+
+    def list_download_mode_ports(self) -> set[str]:
+        """Return COM port names currently in Samsung Download Mode."""
+        ports: set[str] = set()
+        for p in list_ports.comports():
+            if self._is_samsung_download_port(p):
+                ports.add(p.device)
+        return ports
+
+    # ------------------------------------------------------------------
+    # 2. Serial COM Port Detection (Download Mode DVIF + Modem AT)
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _is_samsung_port(port_info: object) -> bool:
+        vid = getattr(port_info, "vid", None)
+        desc = (getattr(port_info, "description", "") or "").upper()
+        hwid = (getattr(port_info, "hwid", "") or "").upper()
+        return vid == SAMSUNG_VID or "SAMSUNG" in desc or "VID_04E8" in hwid
+
+    @staticmethod
+    def _is_samsung_download_port(port_info: object) -> bool:
+        vid = getattr(port_info, "vid", None)
+        pid = getattr(port_info, "pid", None)
+        hwid = (getattr(port_info, "hwid", "") or "").upper()
+        if vid == SAMSUNG_VID and pid in DOWNLOAD_MODE_PIDS:
+            return True
+        return "VID_04E8&PID_685D" in hwid
+
+    def _scan_serial_ports(self) -> list[DeviceInfo]:
+        found: list[DeviceInfo] = []
+        for p in list_ports.comports():
+            if not self._is_samsung_port(p):
+                continue
+            if is_port_flashing(p.device):
+                continue
+
+            usb_serial = (getattr(p, "serial_number", "") or "").strip()
+            if self._is_samsung_download_port(p):
+                if self.config.detection.enable_download_dvif:
+                    dev = self._probe_download_dvif(p.device, usb_serial=usb_serial)
+                    if dev:
+                        found.append(dev)
+            elif self.config.detection.enable_modem_at:
+                dev = self._probe_modem_at(p.device, usb_serial=usb_serial)
+                if dev:
+                    found.append(dev)
+        return found
+
+    def _probe_download_dvif(self, com_port: str, usb_serial: str = "") -> Optional[DeviceInfo]:
+        """Query Samsung Download Mode device via DVIF packet over COM port."""
+        if is_port_flashing(com_port):
+            return None
+        raw = ""
+        lock = get_port_lock(com_port)
+        for attempt in range(4):
+            try:
+                with lock:
+                    with serial.Serial(com_port, baudrate=115200, timeout=1.5, write_timeout=1.5) as ser:
+                        ser.reset_input_buffer()
+                        ser.write(b"DVIF")
+                        ser.flush()
+                        time.sleep(0.18)
+                        raw = ser.read(1024).decode("ascii", errors="ignore").strip()
+                break
+            except (serial.SerialException, PermissionError, OSError):
+                if attempt == 3:
+                    return None
+                time.sleep(0.6)
+
+        details = self._parse_dvif_details(raw)
+        model = details["model"]
+        bootloader = details["bootloader"]
+        csc = details["csc"]
+        serial_number = details["serial_number"] or usb_serial
+        bl_status = details["bootloader_status"]
+        bl_detail = details["bootloader_detail"]
+
+        bit_char, bit_num = "", -1
+        if bootloader:
+            try:
+                bit_char, bit_num = parse_bit_from_version(bootloader)
+            except ValueError:
+                pass
+
+        return DeviceInfo(
+            device_id=f"dl:{com_port}",
+            mode=DeviceMode.DOWNLOAD_MODE,
+            model=model,
+            bootloader=bootloader,
+            bit_char=bit_char,
+            bit_num=bit_num,
+            csc=csc,
+            com_port=com_port,
+            serial_number=serial_number,
+            bootloader_status=bl_status,
+            bootloader_detail=bl_detail,
+            raw_info=raw,
+        )
+
+    def _probe_modem_at(self, com_port: str, usb_serial: str = "") -> Optional[DeviceInfo]:
+        """Query Samsung Normal Mode USB Modem via AT+DEVCONINFO (no USB Debugging needed)."""
+        if is_port_flashing(com_port):
+            return None
+        try:
+            with get_port_lock(com_port):
+                with serial.Serial(com_port, baudrate=115200, timeout=1.5, write_timeout=1.5) as ser:
+                    ser.reset_input_buffer()
+                    ser.write(b"AT+DEVCONINFO\r\n")
+                    ser.flush()
+                    time.sleep(0.25)
+                    raw = ser.read(2048).decode("ascii", errors="ignore").strip()
+        except (serial.SerialException, PermissionError, OSError):
+            return None
+
+        if "DEVCONINFO" not in raw and "MN(" not in raw:
+            return None
+
+        details = self._parse_devconinfo_details(raw)
+        model = details["model"]
+        bootloader = details["bootloader"]
+        csc = details["csc"]
+        serial_number = details["serial_number"] or usb_serial
+        bl_status = details["bootloader_status"]
+        bl_detail = details["bootloader_detail"]
+
+        bit_char, bit_num = "", -1
+        if bootloader:
+            try:
+                bit_char, bit_num = parse_bit_from_version(bootloader)
+            except ValueError:
+                pass
+
+        return DeviceInfo(
+            device_id=f"modem:{com_port}",
+            mode=DeviceMode.MODEM_NORMAL,
+            model=model,
+            bootloader=bootloader,
+            bit_char=bit_char,
+            bit_num=bit_num,
+            csc=csc,
+            com_port=com_port,
+            serial_number=serial_number,
+            bootloader_status=bl_status,
+            bootloader_detail=bl_detail,
+            raw_info=raw,
+        )
+
+    @staticmethod
+    def _classify_lock_value(val: str) -> BootloaderStatus:
+        """Interpret OEM/BL lock flag values like OFF, OFF(U), ON, ON(L), UNLOCKED, LOCKED, 0, 1."""
+        up = val.strip().upper()
+        if not up:
+            return BootloaderStatus.UNKNOWN
+        if up in {"0", "OFF", "OFF(U)", "UNLOCK", "UNLOCKED", "FALSE"} or "UNLOCK" in up or up.startswith("OFF"):
+            return BootloaderStatus.UNLOCKED
+        if up in {"1", "ON", "ON(L)", "LOCK", "LOCKED", "TRUE"} or up.startswith("ON") or "LOCK" in up:
+            return BootloaderStatus.LOCKED
+        return BootloaderStatus.UNKNOWN
+
+    @classmethod
+    def _parse_dvif_details(cls, raw: str) -> dict[str, object]:
+        """Parse DVIF response including model, version, CSC, serial number, and OEM/BL lock status."""
+        kv: dict[str, str] = {}
+        for key, val in re.findall(r"([A-Z0-9_]+)=([^;@#\r\n]+)", raw.upper()):
+            kv[key] = val.strip()
+
+        model = normalize_model(kv.get("MODEL", ""))
+        ver = kv.get("VER", "") or kv.get("AP", "") or kv.get("BL", "")
+        csc = kv.get("SALES", "") or kv.get("CSC", "")
+        serial_number = kv.get("SN", "") or kv.get("SERIAL", "") or kv.get("UN", "")
+
+        bl_status = BootloaderStatus.UNKNOWN
+        bl_detail = "Cek layar DL (OEM LOCK)"
+        for key in ("OEM_LOCK", "OEMLOCK", "OEM", "BL_LOCK", "BOOTLOADER_LOCK", "FLASH_LOCK"):
+            if key in kv:
+                parsed = cls._classify_lock_value(kv[key])
+                if parsed != BootloaderStatus.UNKNOWN:
+                    bl_status = parsed
+                    bl_detail = f"{key}={kv[key]}"
+                    break
+
+        return {
+            "model": model,
+            "bootloader": ver,
+            "csc": csc,
+            "serial_number": serial_number,
+            "bootloader_status": bl_status,
+            "bootloader_detail": bl_detail,
+        }
+
+    @classmethod
+    def _parse_dvif_text(cls, raw: str) -> tuple[str, str, str]:
+        """Parse DVIF response like '@#MODEL=SM-A045F;VER=A045FXXS4CWL1;SALES=XID;#'."""
+        d = cls._parse_dvif_details(raw)
+        return str(d["model"]), str(d["bootloader"]), str(d["csc"])
+
+    @classmethod
+    def _parse_devconinfo_details(cls, raw: str) -> dict[str, object]:
+        """Parse AT+DEVCONINFO response including SN and optional OEM/BL lock tags."""
+        mn_match = re.search(r"MN\(([^)]+)\)", raw, re.IGNORECASE)
+        ver_match = re.search(r"VER\(([^)]+)\)", raw, re.IGNORECASE)
+        base_match = re.search(r"BASE\(([^)]+)\)", raw, re.IGNORECASE)
+        aid_match = re.search(r"AID\(([^)]+)\)", raw, re.IGNORECASE)
+        sn_match = re.search(r"SN\(([^)]+)\)", raw, re.IGNORECASE)
+        un_match = re.search(r"UN\(([^)]+)\)", raw, re.IGNORECASE)
+
+        model = normalize_model(mn_match.group(1)) if mn_match else ""
+        ver_raw = ver_match.group(1) if ver_match else (base_match.group(1) if base_match else "")
+        bootloader = ver_raw.split("/")[0].strip().upper() if ver_raw else ""
+        csc = aid_match.group(1).strip().upper() if aid_match else ""
+        serial_number = (
+            sn_match.group(1).strip().upper()
+            if sn_match
+            else (un_match.group(1).strip().upper() if un_match else "")
+        )
+
+        bl_status = BootloaderStatus.UNKNOWN
+        bl_detail = "Perlu ADB / cek layar DL"
+        for tag in ("OEMLOCK", "OEM_LOCK", "BTLOCK", "BL_LOCK", "OEM"):
+            m = re.search(rf"\b{tag}\(([^)]+)\)", raw, re.IGNORECASE)
+            if m:
+                parsed = cls._classify_lock_value(m.group(1))
+                if parsed != BootloaderStatus.UNKNOWN:
+                    bl_status = parsed
+                    bl_detail = f"{tag}={m.group(1).strip().upper()}"
+                    break
+
+        return {
+            "model": model,
+            "bootloader": bootloader,
+            "csc": csc,
+            "serial_number": serial_number,
+            "bootloader_status": bl_status,
+            "bootloader_detail": bl_detail,
+        }
+
+    @classmethod
+    def _parse_devconinfo(cls, raw: str) -> tuple[str, str, str]:
+        """Parse AT+DEVCONINFO response."""
+        d = cls._parse_devconinfo_details(raw)
+        return str(d["model"]), str(d["bootloader"]), str(d["csc"])

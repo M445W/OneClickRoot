@@ -1,0 +1,251 @@
+"""Parallel mass-flashing orchestrator with anti-rollback safety and JSONL logging."""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
+
+from .backends import create_backend
+from .backends.base import FlashBackend, FlashError
+from .config import AppConfig
+from .detector import HybridDetector
+from .firmware_manager import FirmwareManager
+from .models import BootloaderStatus, DeviceInfo, DeviceMode, FlashJob, JobStatus
+
+
+class MassFlashOrchestrator:
+    """Coordinates parallel flashing across multiple USB ports/devices."""
+
+    def __init__(
+        self,
+        config: AppConfig,
+        detector: Optional[HybridDetector] = None,
+        fw_manager: Optional[FirmwareManager] = None,
+        backend: Optional[FlashBackend] = None,
+    ) -> None:
+        self.config = config
+        self.detector = detector or HybridDetector(config)
+        self.fw_manager = fw_manager or FirmwareManager(config)
+        self.backend = backend or create_backend(config)
+
+        self._lock = threading.Lock()
+        self._reboot_lock = threading.Lock()
+        self._jobs: dict[str, FlashJob] = {}
+        self._futures: dict[str, Future[None]] = {}
+        self._executor = ThreadPoolExecutor(
+            max_workers=max(1, config.flashing.max_workers),
+            thread_name_prefix="flash-worker",
+        )
+
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        self.log_path: Path = config.logs_dir / f"session_{ts}.jsonl"
+
+    def get_jobs_snapshot(self) -> list[FlashJob]:
+        with self._lock:
+            return list(self._jobs.values())
+
+    def submit_device(self, device: DeviceInfo) -> Optional[FlashJob]:
+        """Register and queue a detected device if not already active."""
+        with self._lock:
+            existing = self._jobs.get(device.device_id)
+            if existing and existing.status not in (JobStatus.DONE, JobStatus.FAILED, JobStatus.SKIPPED):
+                return None
+            if existing and existing.status == JobStatus.DONE:
+                return None
+
+            job = FlashJob(device=device, status=JobStatus.DETECTED, started_at=time.time())
+            self._jobs[device.device_id] = job
+            fut = self._executor.submit(self._process_job, job)
+            self._futures[device.device_id] = fut
+            return job
+
+    def wait_all(self) -> list[FlashJob]:
+        """Block until all currently submitted jobs complete."""
+        with self._lock:
+            futures = list(self._futures.values())
+        for fut in futures:
+            fut.result()
+        return self.get_jobs_snapshot()
+
+    def shutdown(self) -> None:
+        self._executor.shutdown(wait=True)
+
+    # ------------------------------------------------------------------
+    # Worker Pipeline
+    # ------------------------------------------------------------------
+    def _update_job(
+        self,
+        job: FlashJob,
+        *,
+        status: Optional[JobStatus] = None,
+        progress: Optional[float] = None,
+        message: Optional[str] = None,
+        error: Optional[str] = None,
+    ) -> None:
+        with self._lock:
+            if status is not None:
+                job.status = status
+            if progress is not None:
+                job.progress = progress
+            if message is not None:
+                job.message = message
+            if error is not None:
+                job.error = error
+
+    def _process_job(self, job: FlashJob) -> None:
+        dev = job.device
+        try:
+            if dev.mode == DeviceMode.ADB_UNAUTHORIZED and not dev.com_port:
+                msg = "USB Debugging belum diizinkan — klik 'Allow/Izinkan' di layar HP lalu scan ulang"
+                self._update_job(job, status=JobStatus.SKIPPED, progress=0.0, message=msg, error=msg)
+                job.finished_at = time.time()
+                self._write_log(job)
+                return
+
+            if dev.bootloader_status == BootloaderStatus.LOCKED and self.backend.name != "dry_run":
+                msg = "Bootloader LOCKED — unlock bootloader terlebih dahulu sebelum root"
+                self._update_job(job, status=JobStatus.SKIPPED, progress=0.0, message=msg, error=msg)
+                job.finished_at = time.time()
+                self._write_log(job)
+                return
+
+            self._update_job(job, status=JobStatus.MATCHING_FW, progress=2.0, message="Matching firmware & BIT")
+            fw, reason = self.fw_manager.match_firmware(dev.model, dev.bit_num)
+            if fw is None:
+                self._update_job(
+                    job,
+                    status=JobStatus.SKIPPED,
+                    progress=0.0,
+                    message=reason,
+                    error=reason,
+                )
+                job.finished_at = time.time()
+                self._write_log(job)
+                return
+
+            with self._lock:
+                job.firmware = fw
+
+            # Ensure device is in Download Mode (auto-reboot from normal powered-on state)
+            if self.backend.name != "dry_run" and dev.mode != DeviceMode.DOWNLOAD_MODE:
+                if dev.mode == DeviceMode.ADB_NORMAL and dev.adb_serial:
+                    self._update_job(
+                        job,
+                        status=JobStatus.REBOOTING_DL,
+                        progress=5.0,
+                        message="HP nyala normal -> Auto-reboot ke Download Mode (ADB)...",
+                    )
+                    com_port = self._reboot_normal_and_capture_port(
+                        adb_serial=dev.adb_serial,
+                        modem_port=dev.com_port,
+                        expected_serial=dev.serial_number,
+                    )
+                    if not com_port:
+                        raise FlashError("Timeout menunggu COM port Download Mode setelah reboot ADB.")
+                    dev.com_port = com_port
+                    dev.mode = DeviceMode.DOWNLOAD_MODE
+                elif dev.com_port and dev.mode in (DeviceMode.MODEM_NORMAL, DeviceMode.ADB_UNAUTHORIZED):
+                    self._update_job(
+                        job,
+                        status=JobStatus.REBOOTING_DL,
+                        progress=5.0,
+                        message=f"HP nyala normal -> Auto-reboot ke Download Mode (AT {dev.com_port})...",
+                    )
+                    com_port = self._reboot_normal_and_capture_port(
+                        adb_serial=None,
+                        modem_port=dev.com_port,
+                        expected_serial=dev.serial_number,
+                    )
+                    if not com_port:
+                        raise FlashError(
+                            "HP tidak masuk Download Mode via Modem AT. Aktifkan USB Debugging (ADB) di HP."
+                        )
+                    dev.com_port = com_port
+                    dev.mode = DeviceMode.DOWNLOAD_MODE
+
+                if dev.com_port and dev.mode == DeviceMode.DOWNLOAD_MODE:
+                    # Verify DVIF on captured Download Mode port to ensure exact BIT/Model match
+                    dl_probe = self.detector._probe_download_dvif(dev.com_port)
+                    if dl_probe and dl_probe.bit_num >= 0 and dl_probe.bit_num != dev.bit_num:
+                        dev.model = dl_probe.model or dev.model
+                        dev.bootloader = dl_probe.bootloader or dev.bootloader
+                        dev.bit_char = dl_probe.bit_char
+                        dev.bit_num = dl_probe.bit_num
+                        fw_recheck, reason_recheck = self.fw_manager.match_firmware(dev.model, dev.bit_num)
+                        if fw_recheck is None:
+                            raise FlashError(f"Port {dev.com_port} BIT mismatch: {reason_recheck}")
+                        with self._lock:
+                            job.firmware = fw_recheck
+                            fw = fw_recheck
+
+            self._update_job(
+                job,
+                status=JobStatus.FLASHING,
+                progress=8.0,
+                message=f"Flashing {fw.model} BIT_{fw.bit_char} ({self.backend.name})",
+            )
+
+            def on_progress(pct: float, msg: str) -> None:
+                self._update_job(job, progress=pct, message=msg)
+
+            self.backend.flash(dev, fw, on_progress)
+            self._update_job(job, status=JobStatus.DONE, progress=100.0, message="DONE (HOME_CSC kept)")
+        except Exception as exc:  # noqa: BLE001
+            self._update_job(
+                job,
+                status=JobStatus.FAILED,
+                message=f"ERROR: {exc}",
+                error=str(exc),
+            )
+        finally:
+            job.finished_at = time.time()
+            self._write_log(job)
+
+    def _reboot_normal_and_capture_port(
+        self,
+        adb_serial: Optional[str],
+        modem_port: Optional[str],
+        expected_serial: str = "",
+    ) -> Optional[str]:
+        """Serialize Normal->Download reboot port capture so parallel devices map to the right COM port."""
+        with self._reboot_lock:
+            before_ports = self.detector.list_download_mode_ports()
+            triggered = False
+            if adb_serial:
+                triggered = self.detector.reboot_adb_to_download(adb_serial)
+            if not triggered and modem_port:
+                triggered = self.detector.reboot_modem_to_download(modem_port)
+            if not triggered:
+                return None
+            return self.detector.wait_for_new_download_port(
+                before_ports,
+                timeout_sec=self.config.flashing.reboot_download_timeout,
+                expected_serial=expected_serial,
+            )
+
+    def _write_log(self, job: FlashJob) -> None:
+        record = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "device_id": job.device.device_id,
+            "port": job.device.display_port,
+            "serial_number": job.device.display_serial,
+            "model": job.device.model,
+            "bootloader": job.device.bootloader,
+            "bootloader_status": job.device.bootloader_status.value,
+            "bit": job.device.bit_char or job.device.bit_num,
+            "csc": job.device.csc,
+            "firmware_folder": str(job.firmware.folder) if job.firmware else "",
+            "backend": self.backend.name,
+            "status": job.status.value,
+            "duration_sec": round(max(0.0, job.finished_at - job.started_at), 2),
+            "message": job.message,
+            "error": job.error,
+        }
+        with self._lock:
+            with self.log_path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(record, ensure_ascii=False) + "\n")

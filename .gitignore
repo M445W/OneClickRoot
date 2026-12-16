@@ -1,0 +1,31 @@
+# Firmware archives (large binaries)
+firmware/
+*.tar
+*.tar.md5
+*.img
+*.lz4
+*.pit
+
+# Session logs
+logs/
+*.jsonl
+*.log
+
+# Build & temp outputs (keep OneClickRoot.exe)
+OneClickRoot.spec
+build/
+dist/
+
+# External APKs (keep tools/ binaries)
+*.apk
+
+# Tests
+tests/
+
+# Python cache & virtual environments
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+.pytest_cache/
