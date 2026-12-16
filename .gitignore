@@ -1,5 +1,8 @@
-# Firmware archives (large binaries)
-firmware/
+# Firmware archives (keep folder structure placeholders via .gitkeep)
+firmware/**
+!firmware/
+!firmware/**/
+!firmware/**/.gitkeep
 *.tar
 *.tar.md5
 *.img
