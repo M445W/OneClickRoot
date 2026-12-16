@@ -2,6 +2,15 @@
 
 Semua perubahan utama pada aplikasi **OneClickRoot (Samsung Galaxy A04 Mass-Root + Auto-BIT + HOME_CSC)** didokumentasikan di file ini.
 
+## [1.6.1] - 2026-12-17
+### Fixed
+- **Watch Mode Thread Leak & Race Condition**: Bersihkan `ThreadPoolExecutor` (`shutdown(wait=False)`) saat Watch Mode dihentikan atau tunggu hingga job aktif selesai, serta pindahkan mutasi `selected_ids` dari background thread `_watch_loop` ke UI queue di thread utama.
+- **Guard Install Custom APK**: Blokir aksi `Install Custom APK...` pada menu klik-kanan saat proses scan atau flashing sedang berjalan.
+- **Pesan Error Custom AP tanpa HOME_CSC**: Tampilkan instruksi yang jelas saat memilih `Custom AP` tanpa `HOME_CSC` (pilih `Custom File...` di CSC atau aktifkan `Quick Root`) dan hapus pengecekan BIT ganda pada jalur fallback Custom AP.
+
+### Added
+- **Unit Tests Core (`tests/test_core.py`)**: Tambah 7 unit test otomatis untuk validasi mode `Root`/`Stock`/`CSC Wipe`/`Custom AP`, proteksi Anti-Rollback BIT, dan pembatalan antrean `stop_pending`.
+
 ## [1.6.0] - 2026-12-17
 ### Added
 - **Custom & Stock AP + CSC Selection (Root & Non-Root)**: Tambah dropdown `AP` (`Patched (Root)`, `Bawaan (Stock)`, `Custom File...`) dan `CSC` (`HOME_CSC (Aman)`, `Full CSC (Wipe)`, `Custom File...`) dengan validasi Anti-Rollback BIT otomatis serta dukungan flash Stock Non-Root pada HP berstatus `BL LOCKED`.

@@ -99,8 +99,8 @@ class MassFlashOrchestrator:
             fut.result()
         return self.get_jobs_snapshot()
 
-    def shutdown(self) -> None:
-        self._executor.shutdown(wait=True)
+    def shutdown(self, wait: bool = True) -> None:
+        self._executor.shutdown(wait=wait)
 
     # ------------------------------------------------------------------
     # Worker Pipeline

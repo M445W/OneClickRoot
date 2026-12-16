@@ -2665,6 +2665,8 @@ class OneClickRootGUI:
         self._prompt_and_install_custom_apk(self._get_checked_devices())
 
     def _prompt_and_install_custom_apk(self, pool_devs: list[DeviceInfo]) -> None:
+        if self.is_scanning or self.is_flashing:
+            return
         targets = [d for d in pool_devs if d.mode == DeviceMode.ADB_NORMAL and d.adb_serial]
         if not targets:
             messagebox.showwarning(
@@ -3011,6 +3013,7 @@ class OneClickRootGUI:
             self._set_status("STOPPING", "#fbbf24")
             stopped_any = True
 
+        self._release_watch_orchestrator()
         if not self.is_flashing and not self.watch_active:
             self.btn_stop.configure(state="disabled")
             if stopped_any:
@@ -3073,17 +3076,33 @@ class OneClickRootGUI:
         else:
             self.watch_active = False
             self.btn_watch.set_appearance(text="Watch: OFF", theme=THEME_NEUTRAL)
+            self._release_watch_orchestrator()
             if not self.is_flashing:
                 self.btn_stop.configure(state="disabled")
                 self._set_status("IDLE", "#38bdf8")
             self._log("Watch Mode dihentikan.")
 
+    def _release_watch_orchestrator(self) -> None:
+        """After Watch stops: free the worker pool, or let the poll tick finalize if jobs are still running."""
+        if self.orch is None or self.is_flashing:
+            return
+        jobs = self.orch.get_jobs_snapshot()
+        if jobs and not all(j.status in TERMINAL_JOB_STATUSES for j in jobs):
+            self.is_flashing = True  # poll tick shuts down once all jobs finish
+            self.btn_stop.configure(state="normal")
+            self._set_status(f"FLASHING ({self.orch.backend.name})", "#38bdf8")
+            return
+        self.orch.shutdown(wait=False)
+        self.orch = None
+
     def _watch_loop(self) -> None:
         while self.watch_active and self.orch is not None:
             try:
                 for dev in self.detector.scan_all():
-                    self.selected_ids.add(dev.device_id)
-                    self.orch.submit_device(dev)
+                    self._ui_queue.put(("auto_select", dev.device_id))
+                    orch = self.orch
+                    if orch is not None and self.watch_active:
+                        orch.submit_device(dev)
             except Exception as exc:  # noqa: BLE001
                 self._ui_queue.put(("log", f"Watch scan warning: {exc}"))
             time.sleep(self.cfg.detection.poll_interval_sec)
@@ -3114,6 +3133,8 @@ class OneClickRootGUI:
                         )
                 else:
                     self._log("Scan selesai: tidak ada HP Samsung yang terhubung.")
+            elif kind == "auto_select":
+                self.selected_ids.add(str(payload))
             elif kind == "apk_done":
                 self.btn_tools.configure(state="normal")
                 self._set_status("IDLE", "#38bdf8")

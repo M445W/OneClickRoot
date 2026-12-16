@@ -214,14 +214,7 @@ class FirmwareManager:
                     return None, f"Custom AP tidak ditemukan: {eff_custom_ap}"
                 parsed = self._extract_bit_from_filename(ap_file.name)
                 fw_bit_char, fw_bit_num = parsed if parsed else (int_to_bit_char(device_bit), device_bit)
-                ok, reason = check_anti_rollback(
-                    device_bit,
-                    fw_bit_num,
-                    strict_exact=self.config.flashing.strict_bit_match,
-                    allow_higher=self.config.flashing.allow_higher_bit,
-                )
-                if not ok:
-                    return None, reason
+                # BIT check for the custom AP happens once in _resolve_ap_and_csc
                 base_fw = FirmwareSet(
                     model=norm_model,
                     bit_char=fw_bit_char,
@@ -315,6 +308,12 @@ class FirmwareManager:
             chosen_csc = base_fw.home_csc_path
             csc_slot = "HOME_CSC"
             if chosen_csc is None and self.config.flashing.require_home_csc and not self.config.flashing.quick_root_only:
+                if ap_mode == "custom":
+                    return (
+                        None,
+                        "Custom AP dipilih tanpa HOME_CSC: pilih 'Custom File...' di dropdown CSC, "
+                        "atau aktifkan Quick Root (boot+vbmeta)",
+                    )
                 return (
                     None,
                     f"MISSING_HOME_CSC: butuh HOME_CSC_* di {base_fw.folder.name} (atau ubah CSC ke CSC Wipe / Custom)",
