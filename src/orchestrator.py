@@ -15,7 +15,7 @@ from .backends.base import FlashBackend, FlashError
 from .config import AppConfig
 from .detector import HybridDetector
 from .firmware_manager import FirmwareManager
-from .models import BootloaderStatus, DeviceInfo, DeviceMode, FlashJob, JobStatus
+from .models import TERMINAL_JOB_STATUSES, BootloaderStatus, DeviceInfo, DeviceMode, FlashJob, JobStatus
 
 
 class MassFlashOrchestrator:
@@ -35,6 +35,7 @@ class MassFlashOrchestrator:
 
         self._lock = threading.Lock()
         self._reboot_lock = threading.Lock()
+        self._cancel_event = threading.Event()
         self._jobs: dict[str, FlashJob] = {}
         self._futures: dict[str, Future[None]] = {}
         self._executor = ThreadPoolExecutor(
@@ -45,17 +46,24 @@ class MassFlashOrchestrator:
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
         self.log_path: Path = config.logs_dir / f"session_{ts}.jsonl"
 
+    @property
+    def is_cancelled(self) -> bool:
+        return self._cancel_event.is_set()
+
+    def reset_cancel(self) -> None:
+        self._cancel_event.clear()
+
     def get_jobs_snapshot(self) -> list[FlashJob]:
         with self._lock:
             return list(self._jobs.values())
 
-    def submit_device(self, device: DeviceInfo) -> Optional[FlashJob]:
+    def submit_device(self, device: DeviceInfo, *, force_retry: bool = False) -> Optional[FlashJob]:
         """Register and queue a detected device if not already active."""
         with self._lock:
             existing = self._jobs.get(device.device_id)
-            if existing and existing.status not in (JobStatus.DONE, JobStatus.FAILED, JobStatus.SKIPPED):
+            if existing and existing.status not in TERMINAL_JOB_STATUSES:
                 return None
-            if existing and existing.status == JobStatus.DONE:
+            if existing and existing.status == JobStatus.DONE and not force_retry:
                 return None
 
             job = FlashJob(device=device, status=JobStatus.DETECTED, started_at=time.time())
@@ -63,6 +71,25 @@ class MassFlashOrchestrator:
             fut = self._executor.submit(self._process_job, job)
             self._futures[device.device_id] = fut
             return job
+
+    def stop_pending(self) -> int:
+        """Signal stop to pending/pre-flash jobs without aborting in-flight serial partition writes."""
+        self._cancel_event.set()
+        cancelled_n = 0
+        to_log: list[FlashJob] = []
+        with self._lock:
+            for dev_id, fut in list(self._futures.items()):
+                job = self._jobs.get(dev_id)
+                if fut.cancel() and job is not None and job.status not in TERMINAL_JOB_STATUSES:
+                    job.status = JobStatus.CANCELLED
+                    job.message = "Antrean dihentikan (Stop Queue)"
+                    job.error = job.message
+                    job.finished_at = time.time()
+                    cancelled_n += 1
+                    to_log.append(job)
+        for job in to_log:
+            self._write_log(job)
+        return cancelled_n
 
     def wait_all(self) -> list[FlashJob]:
         """Block until all currently submitted jobs complete."""
@@ -97,21 +124,31 @@ class MassFlashOrchestrator:
             if error is not None:
                 job.error = error
 
+    def _abort_if_cancelled(self, job: FlashJob) -> bool:
+        if not self._cancel_event.is_set():
+            return False
+        msg = "Dihentikan sebelum flash (Stop Queue)"
+        self._update_job(job, status=JobStatus.CANCELLED, message=msg, error=msg)
+        return True
+
     def _process_job(self, job: FlashJob) -> None:
         dev = job.device
         try:
+            if self._abort_if_cancelled(job):
+                return
+
             if dev.mode == DeviceMode.ADB_UNAUTHORIZED and not dev.com_port:
                 msg = "USB Debugging belum diizinkan — klik 'Allow/Izinkan' di layar HP lalu scan ulang"
                 self._update_job(job, status=JobStatus.SKIPPED, progress=0.0, message=msg, error=msg)
-                job.finished_at = time.time()
-                self._write_log(job)
                 return
 
-            if dev.bootloader_status == BootloaderStatus.LOCKED and self.backend.name != "dry_run":
-                msg = "Bootloader LOCKED — unlock bootloader terlebih dahulu sebelum root"
+            if (
+                dev.bootloader_status == BootloaderStatus.LOCKED
+                and self.config.flashing.ap_mode == "root"
+                and self.backend.name != "dry_run"
+            ):
+                msg = "Bootloader LOCKED — unlock bootloader dulu (atau pilih AP Bawaan/Stock untuk non-root)"
                 self._update_job(job, status=JobStatus.SKIPPED, progress=0.0, message=msg, error=msg)
-                job.finished_at = time.time()
-                self._write_log(job)
                 return
 
             self._update_job(job, status=JobStatus.MATCHING_FW, progress=2.0, message="Matching firmware & BIT")
@@ -124,12 +161,22 @@ class MassFlashOrchestrator:
                     message=reason,
                     error=reason,
                 )
-                job.finished_at = time.time()
-                self._write_log(job)
+                return
+
+            if (
+                not fw.is_stock_ap
+                and dev.bootloader_status == BootloaderStatus.LOCKED
+                and self.backend.name != "dry_run"
+            ):
+                msg = "Bootloader LOCKED — Custom AP Patched butuh BL UNLOCKED (pilih AP Bawaan untuk non-root)"
+                self._update_job(job, status=JobStatus.SKIPPED, progress=0.0, message=msg, error=msg)
                 return
 
             with self._lock:
                 job.firmware = fw
+
+            if self._abort_if_cancelled(job):
+                return
 
             # Ensure device is in Download Mode (auto-reboot from normal powered-on state)
             if self.backend.name != "dry_run" and dev.mode != DeviceMode.DOWNLOAD_MODE:
@@ -183,18 +230,28 @@ class MassFlashOrchestrator:
                             job.firmware = fw_recheck
                             fw = fw_recheck
 
+            if self._abort_if_cancelled(job):
+                return
+
+            mode_label = "Stock" if fw.is_stock_ap else "Root"
             self._update_job(
                 job,
                 status=JobStatus.FLASHING,
                 progress=8.0,
-                message=f"Flashing {fw.model} BIT_{fw.bit_char} ({self.backend.name})",
+                message=f"Flashing {fw.model} BIT_{fw.bit_char} [{mode_label} + {fw.active_csc_slot}] ({self.backend.name})",
             )
 
             def on_progress(pct: float, msg: str) -> None:
                 self._update_job(job, progress=pct, message=msg)
 
             self.backend.flash(dev, fw, on_progress)
-            self._update_job(job, status=JobStatus.DONE, progress=100.0, message="DONE (HOME_CSC kept)")
+            if self.config.flashing.quick_root_only:
+                done_detail = "Quick Stock boot+vbmeta" if fw.is_stock_ap else "Quick Root boot+vbmeta"
+            else:
+                ap_tag = "Stock Non-Root" if fw.is_stock_ap else "Rooted"
+                csc_tag = "HOME_CSC kept" if fw.active_csc_slot == "HOME_CSC" else "CSC Wiped"
+                done_detail = f"{ap_tag} • {csc_tag}"
+            self._update_job(job, status=JobStatus.DONE, progress=100.0, message=f"DONE ({done_detail})")
         except Exception as exc:  # noqa: BLE001
             self._update_job(
                 job,

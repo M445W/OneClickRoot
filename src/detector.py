@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import struct
 import subprocess
 import time
 from typing import Optional
@@ -356,6 +357,136 @@ class HybridDetector:
             return True
         except (serial.SerialException, OSError):
             return False
+
+    def get_usb_location(self, dev: DeviceInfo) -> str:
+        """Resolve physical USB hub port location string from Windows COM port metadata."""
+        target_port = (dev.com_port or "").strip().upper()
+        target_sn = (dev.serial_number or dev.adb_serial or "").strip().upper()
+        for p in list_ports.comports():
+            p_dev = (getattr(p, "device", "") or "").strip().upper()
+            p_sn = (getattr(p, "serial_number", "") or "").strip().upper()
+            p_hwid = (getattr(p, "hwid", "") or "").strip().upper()
+            if (target_port and p_dev == target_port) or (
+                target_sn and ((p_sn and target_sn in p_sn) or target_sn in p_hwid)
+            ):
+                loc = (getattr(p, "location", "") or "").strip()
+                if loc:
+                    return loc
+                m = re.search(r"LOCATION=([^\s]+)", p_hwid)
+                if m:
+                    return m.group(1)
+        return ""
+
+    @staticmethod
+    def exit_download_mode_loke(com_port: str) -> tuple[bool, str]:
+        """Exit Samsung Download Mode back to Normal Android via LOKE EndSession+Reboot."""
+        if is_port_flashing(com_port):
+            return False, f"Port {com_port} sedang proses flashing"
+        lock = get_port_lock(com_port)
+        try:
+            with lock:
+                with serial.Serial(com_port, baudrate=115200, timeout=4.0, write_timeout=4.0) as ser:
+                    ser.reset_input_buffer()
+                    ser.write(b"ODIN")
+                    ser.flush()
+                    resp = ser.read(4)
+                    if b"LOKE" not in resp:
+                        return False, f"Handshake LOKE gagal di {com_port} (got {resp!r})"
+
+                    pkt = bytearray(1024)
+                    struct.pack_into("<III", pkt, 0, 0x64, 0x00, 0x7FFFFFFF)
+                    ser.write(pkt)
+                    ser.flush()
+                    ser.read(8)
+
+                    pkt_end = bytearray(1024)
+                    struct.pack_into("<II", pkt_end, 0, 0x67, 0x00)
+                    ser.write(pkt_end)
+                    ser.flush()
+                    ser.read(8)
+
+                    pkt_rb = bytearray(1024)
+                    struct.pack_into("<II", pkt_rb, 0, 0x67, 0x01)
+                    ser.write(pkt_rb)
+                    ser.flush()
+            return True, f"Exit Download Mode -> Normal ({com_port})"
+        except (serial.SerialException, OSError) as exc:
+            return False, f"Gagal reboot {com_port}: {exc}"
+
+    def reboot_device(self, dev: DeviceInfo, target: str = "normal") -> tuple[bool, str]:
+        """Reboot a device into 'normal', 'download', or 'recovery' across ADB, Modem AT, or LOKE."""
+        mode_target = target.strip().lower()
+        if mode_target == "download":
+            if dev.mode == DeviceMode.DOWNLOAD_MODE:
+                return True, "Sudah berada di Download Mode"
+            if dev.adb_serial and dev.mode == DeviceMode.ADB_NORMAL and self.reboot_adb_to_download(dev.adb_serial):
+                return True, "Reboot -> Download Mode (ADB)"
+            if dev.com_port and self.reboot_modem_to_download(dev.com_port):
+                return True, f"Reboot -> Download Mode (Modem {dev.com_port})"
+            return False, "Butuh ADB aktif atau port Modem AT untuk masuk Download Mode"
+
+        if mode_target == "recovery":
+            if dev.adb_serial and dev.mode == DeviceMode.ADB_NORMAL and self.adb_bin:
+                proc = subprocess.run(
+                    [self.adb_bin, "-s", dev.adb_serial, "reboot", "recovery"],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                    creationflags=_NO_WINDOW,
+                )
+                if proc.returncode == 0:
+                    return True, "Reboot -> Recovery Mode (ADB)"
+            return False, "Reboot Recovery butuh koneksi ADB Normal"
+
+        # Default: normal system reboot
+        if dev.adb_serial and dev.mode == DeviceMode.ADB_NORMAL and self.adb_bin:
+            proc = subprocess.run(
+                [self.adb_bin, "-s", dev.adb_serial, "reboot"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+                creationflags=_NO_WINDOW,
+            )
+            if proc.returncode == 0:
+                return True, "Reboot -> Normal System (ADB)"
+        if dev.mode == DeviceMode.DOWNLOAD_MODE and dev.com_port:
+            return self.exit_download_mode_loke(dev.com_port)
+        return False, "Reboot Normal butuh koneksi ADB atau Download Mode COM port"
+
+    def identify_device(self, dev: DeviceInfo) -> tuple[bool, str]:
+        """Highlight physical phone on a multi-port USB hub (wake screen + vibrate + About screen + USB hub path)."""
+        usb_loc = self.get_usb_location(dev)
+        loc_tag = f" [USB Hub: {usb_loc}]" if usb_loc else ""
+
+        if dev.adb_serial and dev.mode == DeviceMode.ADB_NORMAL and self.adb_bin:
+            banner = self._sh_quote(
+                f"PORT: {dev.display_port} | SN: {dev.display_serial} | {dev.model or '?'} BIT {dev.bit_char or '?'}"
+            )
+            shell_cmd = (
+                "input keyevent 224 >/dev/null 2>&1; "
+                "wm dismiss-keyguard >/dev/null 2>&1; "
+                "(cmd vibrator_manager synced oneshot 1400 255 || cmd vibrator vibrate 1400) >/dev/null 2>&1; "
+                f"cmd notification post -S bigtext -t 'ONECLICKROOT IDENTIFY' ocr_identify {banner} >/dev/null 2>&1; "
+                "am start -a android.settings.DEVICE_INFO_SETTINGS >/dev/null 2>&1"
+            )
+            subprocess.run(
+                [self.adb_bin, "-s", dev.adb_serial, "shell", shell_cmd],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+                creationflags=_NO_WINDOW,
+            )
+            return True, f"Layar menyala + Getar + Info HP dibuka (SN: {dev.display_serial}){loc_tag}"
+
+        if dev.com_port or usb_loc:
+            return (
+                True,
+                f"Mode {dev.mode.value} — Port {dev.display_port} (SN: {dev.display_serial}){loc_tag or ' [cek nomor COM]'}",
+            )
+        return False, f"Tidak bisa identify {dev.display_port}: izinkan USB Debugging di layar HP dulu"
 
     def wait_for_new_download_port(
         self,

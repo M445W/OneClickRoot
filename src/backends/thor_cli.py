@@ -29,7 +29,7 @@ class ThorCliBackend(FlashBackend):
             p.name for p in Path(firmware.folder).iterdir()
             if p.is_file() and p.name.upper().startswith("CSC_")
         ]
-        if wipe_files and self.config.flashing.require_home_csc:
+        if wipe_files and firmware.active_csc_slot == "HOME_CSC" and self.config.flashing.require_home_csc:
             raise FlashError(
                 f"Thor flashTar scans entire directory; remove wipe CSC file(s) first: {', '.join(wipe_files)}"
             )

@@ -274,7 +274,7 @@ class LokeSerialBackend(FlashBackend):
 
         on_progress(98.0, "Ending Odin session & rebooting...")
         self._end_session_and_reboot(ser, reboot=self.config.flashing.auto_reboot)
-        on_progress(100.0, "DONE (Rooted + HOME_CSC data aman)")
+        on_progress(100.0, "DONE (Flashing selesai)")
 
     @staticmethod
     def _build_flash_plan(

@@ -31,8 +31,9 @@ class Odin4CliBackend(FlashBackend):
             cmd += ["-a", str(firmware.ap_path)]
         if firmware.cp_path:
             cmd += ["-c", str(firmware.cp_path)]
-        if firmware.home_csc_path:
-            cmd += ["-s", str(firmware.home_csc_path)]
+        csc_path = firmware.selected_csc_path
+        if csc_path:
+            cmd += ["-s", str(csc_path)]
         if device.com_port and device.com_port.startswith("/dev/"):
             cmd += ["-d", device.com_port]
 

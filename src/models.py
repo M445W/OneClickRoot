@@ -42,6 +42,15 @@ class JobStatus(str, Enum):
     DONE = "DONE"
     SKIPPED = "SKIPPED"
     FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
+
+
+TERMINAL_JOB_STATUSES = (
+    JobStatus.DONE,
+    JobStatus.FAILED,
+    JobStatus.SKIPPED,
+    JobStatus.CANCELLED,
+)
 
 
 @dataclass
@@ -87,6 +96,20 @@ class FirmwareSet:
     ap_path: Optional[Path] = None
     cp_path: Optional[Path] = None
     home_csc_path: Optional[Path] = None
+    ap_patched_path: Optional[Path] = None
+    ap_stock_path: Optional[Path] = None
+    csc_wipe_path: Optional[Path] = None
+    active_csc_slot: str = "HOME_CSC"
+    active_csc_path: Optional[Path] = None
+    is_stock_ap: bool = False
+
+    @property
+    def selected_csc_path(self) -> Optional[Path]:
+        if self.active_csc_path is not None:
+            return self.active_csc_path
+        if self.active_csc_slot == "CSC":
+            return self.csc_wipe_path
+        return self.home_csc_path
 
     def active_files(self) -> list[tuple[str, Path]]:
         """Return ordered list of (slot, path) to flash."""
@@ -97,8 +120,9 @@ class FirmwareSet:
             files.append(("AP", self.ap_path))
         if self.cp_path:
             files.append(("CP", self.cp_path))
-        if self.home_csc_path:
-            files.append(("HOME_CSC", self.home_csc_path))
+        csc = self.selected_csc_path
+        if csc:
+            files.append((self.active_csc_slot, csc))
         return files
 
 

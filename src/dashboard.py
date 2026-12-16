@@ -15,6 +15,7 @@ STATUS_STYLE: dict[JobStatus, str] = {
     JobStatus.DONE: "bold green",
     JobStatus.SKIPPED: "bold yellow",
     JobStatus.FAILED: "bold red",
+    JobStatus.CANCELLED: "yellow",
 }
 
 
@@ -83,20 +84,24 @@ def print_firmware_table(console: Console, items: list[FirmwareSet], warnings: l
     table.add_column("BIT", justify="center", style="bold green")
     table.add_column("BL")
     table.add_column("AP (Root/Patched)")
+    table.add_column("AP (Stock)")
     table.add_column("CP")
     table.add_column("HOME_CSC")
+    table.add_column("CSC (Wipe)")
 
     for fw in items:
         table.add_row(
             fw.model,
             fw.bit_char,
             fw.bl_path.name if fw.bl_path else "-",
-            fw.ap_path.name if fw.ap_path else "-",
+            fw.ap_patched_path.name if fw.ap_patched_path else "-",
+            fw.ap_stock_path.name if fw.ap_stock_path else "-",
             fw.cp_path.name if fw.cp_path else "-",
             fw.home_csc_path.name if fw.home_csc_path else "-",
+            fw.csc_wipe_path.name if fw.csc_wipe_path else "-",
         )
     if not items:
-        table.add_row("-", "-", "-", "-", "-", "No valid firmware found")
+        table.add_row("-", "-", "-", "-", "-", "-", "-", "No valid firmware found")
 
     console.print(table)
     for w in warnings:

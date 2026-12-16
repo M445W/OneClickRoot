@@ -15,12 +15,19 @@ Aplikasi Windows (**`OneClickRoot.exe`**) untuk **root massal paralel** Samsung 
 - **Connect WiFi Massal (ADB)**: Kirim konfigurasi `SSID` & `Password` (`auto`, `wpa2`, `wpa3`, `open`) ke seluruh HP ADB secara paralel dalam sekali klik.
 - **Auto-Reboot ke Download Mode**: Jika HP masih menyala normal (ADB / Modem AT), klik **Flash All Ready** akan otomatis me-reboot HP ke Download Mode lalu langsung melakukan flashing.
 - **Auto-Match BIT Campuran di USB Hub**: Beberapa HP dengan BIT berbeda (misal BIT 1, BIT 2, BIT 3, BIT 4 bersamaan) otomatis dicocokkan ke folder firmware masing-masing secara paralel (`Workers`, default `4`, maks `20` di GUI).
-- **Quick Root & Full Firmware**:
-  - **Quick Root (boot + vbmeta)**: Hanya flash `boot.img` + `vbmeta.img` (~10 detik).
-  - **Full Firmware**: Flash `BL`, `AP` (Magisk patched), `CP`, dan `HOME_CSC`.
+- **Quick Root, Full Root & Stock Non-Root (Custom AP & CSC)**:
+  - **Pilihan Mode AP**: `AP: Patched (Root)` untuk root Magisk/Kitsune, `AP: Bawaan (Stock)` untuk unroot / flash firmware resmi non-root (mendukung HP `BL LOCKED`), atau `AP: Custom File...` (`.tar`/`.tar.md5` bebas).
+  - **Pilihan Mode CSC**: `CSC: HOME_CSC (Aman)` agar data pengguna tidak terhapus, `CSC: Full CSC (Wipe)` untuk factory reset bersih, atau `CSC: Custom File...`.
+  - **Quick Mode (`boot + vbmeta`)**: Flash cepat hanya `boot.img` + `vbmeta.img` (~10 detik).
+- **Seleksi Per-Device (`☑/☐`), Klik-Kanan, Retry Failed & Stop Queue**:
+  - Centang/hapus pilihan HP tertentu di tabel atau klik-kanan baris HP untuk aksi cepat per-device.
+  - **Retry Failed** mengulang hanya HP yang `FAILED`/`CANCELLED`; **Stop Queue** menghentikan antrean pending dengan aman tanpa memutus penulisan partisi yang sedang berjalan.
+- **Identify Physical Device & Mass Reboot / ADB Tools**:
+  - **Identify**: Menyalakan layar, menggetarkan HP, menampilkan notifikasi `Port/SN/BIT`, membuka info perangkat via ADB, serta menampilkan lokasi port fisik USB Hub (termasuk saat di Download Mode).
+  - **Reboot ▾ & ADB & Tools ▾**: Reboot massal ke `Download Mode`, `Recovery`, atau `Normal System / Exit Download Mode` (via protokol LOKE), install `Kitsune` atau `Custom APK`, `Connect WiFi`, dan cek bentrokan `Odin3 / SmartSwitch`.
 - **Proteksi Keamanan**:
-  - **HOME_CSC Guard**: Wajib memakai `HOME_CSC_*` agar data pengguna tidak ter-wipe (file `CSC_*` biasa otomatis diabaikan).
-  - **Anti-Rollback BIT**: Menolak flash jika BIT firmware lebih rendah dari BIT HP.
+  - **HOME_CSC Guard**: Default selalu memakai `HOME_CSC_*` (dan memberi peringatan tegas jika pengguna memilih `Full CSC Wipe`).
+  - **Anti-Rollback BIT**: Menolak flash (termasuk file Custom AP/CSC) jika BIT firmware lebih rendah dari BIT HP.
 
 ---
 
@@ -59,10 +66,10 @@ oneclickroot/
 ## 3. Cara Pakai (GUI — `OneClickRoot.exe`)
 1. Pastikan **Bootloader HP sudah UNLOCKED** dan aktifkan **USB Debugging** (jika HP dalam kondisi menyala normal), atau langsung masuk ke **Download Mode**.
 2. Colokkan satu atau banyak HP ke **USB Hub**.
-3. Buka **`OneClickRoot.exe`**, lalu klik **Scan Devices** untuk membaca Serial Number, BIT, Status Bootloader, Status Root, dan Kitsune/Magisk.
-4. *(Opsional)* Aktifkan switch **Quick Root (boot + vbmeta)** untuk flash cepat boot & vbmeta, atau matikan untuk Full Firmware (`BL` + `AP` + `CP` + `HOME_CSC`).
-5. *(Opsional)* Gunakan **Install Kitsune** untuk memasang APK Kitsune/Magisk atau **Connect WiFi** untuk menghubungkan semua HP ADB ke jaringan WiFi secara paralel.
-6. Klik **Flash All Ready** (atau aktifkan **Watch Hub** untuk auto-flash setiap HP baru dicolok).
+3. Buka **`OneClickRoot.exe`**, lalu klik **Scan** untuk membaca Serial Number, BIT, Status Bootloader, Status Root, dan Kitsune/Magisk.
+4. Pilih kombinasi **AP** (`Patched (Root)` / `Bawaan (Stock)` / `Custom File...`) dan **CSC** (`HOME_CSC (Aman)` / `Full CSC (Wipe)` / `Custom File...`), serta aktifkan **Quick (boot+vbmeta)** bila hanya ingin flash cepat image boot & vbmeta (`Auto Kitsune` default **OFF**).
+5. Centang (`☑`) HP target (atau klik-kanan baris HP untuk aksi spesifik, **Identify** untuk melacak posisi fisik HP di USB Hub, **Reboot ▾**, atau **ADB & Tools ▾** untuk Install Kitsune/Custom APK & Connect WiFi).
+6. Klik **Flash** (gunakan **Stop Queue** untuk membatalkan antrean pending atau **Retry** untuk mengulang HP yang gagal, dan **Watch** untuk auto-flash setiap HP baru dicolok).
 7. Pastikan aplikasi flasher lain seperti **Odin3** ditutup agar COM port tidak bentrok (`Access is denied`).
 
 ---

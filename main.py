@@ -20,7 +20,7 @@ from src.config import load_config
 from src.dashboard import build_jobs_table, print_firmware_table, print_scan_table
 from src.detector import HybridDetector
 from src.firmware_manager import FirmwareManager
-from src.models import BootloaderStatus, DeviceInfo, DeviceMode, JobStatus
+from src.models import TERMINAL_JOB_STATUSES, BootloaderStatus, DeviceInfo, DeviceMode, JobStatus
 from src.orchestrator import MassFlashOrchestrator
 
 console = Console()
@@ -120,7 +120,7 @@ def cmd_flash(args: argparse.Namespace) -> int:
         while True:
             jobs = orch.get_jobs_snapshot()
             live.update(build_jobs_table(jobs, backend.name))
-            if jobs and all(j.status in (JobStatus.DONE, JobStatus.FAILED, JobStatus.SKIPPED) for j in jobs):
+            if jobs and all(j.status in TERMINAL_JOB_STATUSES for j in jobs):
                 break
             time.sleep(0.15)
 

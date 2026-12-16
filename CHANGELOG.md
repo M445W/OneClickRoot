@@ -2,6 +2,17 @@
 
 Semua perubahan utama pada aplikasi **OneClickRoot (Samsung Galaxy A04 Mass-Root + Auto-BIT + HOME_CSC)** didokumentasikan di file ini.
 
+## [1.6.0] - 2026-12-17
+### Added
+- **Custom & Stock AP + CSC Selection (Root & Non-Root)**: Tambah dropdown `AP` (`Patched (Root)`, `Bawaan (Stock)`, `Custom File...`) dan `CSC` (`HOME_CSC (Aman)`, `Full CSC (Wipe)`, `Custom File...`) dengan validasi Anti-Rollback BIT otomatis serta dukungan flash Stock Non-Root pada HP berstatus `BL LOCKED`.
+- **Seleksi Per-Device (`☑/☐`) & Menu Klik-Kanan**: Tambah kolom centang per-baris (klik header untuk pilih/hapus semua, `Space` untuk toggle) dan menu konteks klik-kanan (`Flash`, `Identify`, `Reboot`, `Install Kitsune/Custom APK`, `Connect WiFi`, `Salin Serial/Detail`).
+- **Retry Failed & Stop Queue**: Tambah tombol `Retry Failed` untuk mengulang hanya HP berstatus `FAILED`/`CANCELLED` tanpa mereset baris `DONE`, serta `Stop Queue` untuk membatalkan antrean pending secara aman tanpa memutus penulisan partisi aktif.
+- **Identify Physical Device (USB Hub)**: Tambah fitur `Identify` untuk menyalakan layar, getar, menampilkan notifikasi `Port/SN/BIT`, membuka layar *About Phone* via ADB, serta mendeteksi lokasi port fisik USB Hub pada mode Download/Modem.
+- **Mass Reboot & ADB Quick Tools**: Tambah menu `Reboot ▾` (`Download Mode`, `Recovery Mode`, `Normal System / Exit Download Mode` via protokol LOKE) dan `ADB & Tools ▾` (`Install Kitsune`, `Install Custom APK`, `Connect WiFi`, `Cek Bentrok Odin3/SmartSwitch`).
+
+### Changed
+- **Auto-Install Kitsune Default OFF**: Ubah status awal switch `Auto Kitsune` saat aplikasi dibuka menjadi `OFF`.
+
 ## [1.5.0] - 2026-12-17
 ### Changed
 - **Frosted Glassmorphism Desktop UI**: Desain ulang antarmuka `OneClickRoot.exe` dengan panel kaca *frosted* bersudut membulat (renderer RGBA anti-aliased tanpa dependensi tambahan + *specular top highlight*) serta integrasi *Windows 11 DWM rounded corners & dark caption*.

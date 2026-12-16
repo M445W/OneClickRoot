@@ -15,14 +15,23 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 from typing import Callable, Optional
 
 from .backends import BACKENDS, create_backend
 from .config import AppConfig, load_config
 from .detector import HybridDetector
 from .firmware_manager import FirmwareManager
-from .models import BootloaderStatus, DeviceInfo, DeviceMode, FlashJob, JobStatus, MagiskAppStatus, RootStatus
+from .models import (
+    TERMINAL_JOB_STATUSES,
+    BootloaderStatus,
+    DeviceInfo,
+    DeviceMode,
+    FlashJob,
+    JobStatus,
+    MagiskAppStatus,
+    RootStatus,
+)
 from .orchestrator import MassFlashOrchestrator
 from .port_locks import detect_conflicting_flasher_apps
 
@@ -110,6 +119,14 @@ THEME_RUBY: GlassTheme = (
     (255, 130, 144),
     (180, 42, 58),
 )
+THEME_AMBER: GlassTheme = (
+    (204, 126, 20),
+    (156, 92, 12),
+    (224, 144, 30),
+    (176, 106, 16),
+    (252, 198, 104),
+    (174, 108, 22),
+)
 THEME_NEUTRAL: GlassTheme = (
     (35, 49, 76),
     (24, 34, 54),
@@ -137,6 +154,21 @@ ICO_INFO = "\uE946"
 ICO_CHEVRON = "\uE70D"
 ICO_PLUS = "\uE710"
 ICO_MINUS = "\uE738"
+ICO_STOP = "\uE71A"
+ICO_RETRY = "\uE777"
+ICO_POWER = "\uE7E8"
+ICO_IDENTIFY = "\uE706"
+ICO_TOOLS = "\uE90F"
+
+AP_OPT_ROOT = "AP: Patched (Root)"
+AP_OPT_STOCK = "AP: Bawaan (Stock)"
+AP_OPT_CUSTOM = "AP: Custom File..."
+AP_OPTIONS = [AP_OPT_ROOT, AP_OPT_STOCK, AP_OPT_CUSTOM]
+
+CSC_OPT_HOME = "CSC: HOME_CSC (Aman)"
+CSC_OPT_WIPE = "CSC: Full CSC (Wipe)"
+CSC_OPT_CUSTOM = "CSC: Custom File..."
+CSC_OPTIONS = [CSC_OPT_HOME, CSC_OPT_WIPE, CSC_OPT_CUSTOM]
 
 _PNG_CACHE: dict[tuple[object, ...], bytes] = {}
 
@@ -831,10 +863,12 @@ class GlassDropdown(tk.Canvas):
         icon_family: str = "Segoe Fluent Icons",
         text_family: str = "Segoe UI",
         outer_bg: str = BG_GLASS_BODY,
+        on_select: Optional[Callable[[str], None]] = None,
     ) -> None:
         self._s = scale_fn
         self.variable = variable
         self.values = values
+        self._on_select = on_select
         self._hovered = False
 
         self._font = tkfont.Font(family=text_family, size=9, weight="bold")
@@ -861,13 +895,18 @@ class GlassDropdown(tk.Canvas):
             font=(text_family, 9),
         )
         for val in values:
-            self._menu.add_command(label=f"  {val}  ", command=lambda v=val: self.variable.set(v))
+            self._menu.add_command(label=f"  {val}  ", command=lambda v=val: self._pick(v))
 
         self.bind("<Enter>", lambda _e: self._set_hover(True))
         self.bind("<Leave>", lambda _e: self._set_hover(False))
         self.bind("<Button-1>", self._open_menu)
         self.variable.trace_add("write", lambda *_: self._redraw())
         self._redraw()
+
+    def _pick(self, val: str) -> None:
+        self.variable.set(val)
+        if self._on_select is not None:
+            self._on_select(val)
 
     def _set_hover(self, state: bool) -> None:
         self._hovered = state
@@ -1176,12 +1215,16 @@ class OneClickRootGUI:
         self.detector = HybridDetector(self.cfg)
 
         self.devices: list[DeviceInfo] = []
+        self.selected_ids: set[str] = set()
         self.orch: Optional[MassFlashOrchestrator] = None
         self.is_scanning = False
         self.is_flashing = False
         self.watch_active = False
         self.active_page = "devices"
         self._last_job_states: dict[str, tuple[str, str]] = {}
+        self._last_jobs_by_id: dict[str, FlashJob] = {}
+        self._prev_ap_opt = AP_OPT_STOCK if self.cfg.flashing.ap_mode == "stock" else AP_OPT_ROOT
+        self._prev_csc_opt = CSC_OPT_WIPE if self.cfg.flashing.csc_mode == "csc" else CSC_OPT_HOME
         self._last_wifi_ssid = ""
         self._last_wifi_pass = ""
         self._last_wifi_sec = "auto"
@@ -1438,74 +1481,160 @@ class OneClickRootGUI:
 
         self._switch_page("devices")
 
+    def _make_dark_menu(self, parent: tk.Widget) -> tk.Menu:
+        return tk.Menu(
+            parent,
+            tearoff=0,
+            bg="#152034",
+            fg=FG_PRIMARY,
+            activebackground="#2563eb",
+            activeforeground="#ffffff",
+            relief="flat",
+            bd=1,
+            font=(self.text_family, 9),
+        )
+
     def _build_command_deck(self, host: tk.Frame) -> None:
-        # Row 1: Rounded Glass Buttons with Fluent Icons
+        # Row 1: Rounded Glass Action Pills with Fluent Icons
         row1 = tk.Frame(host, bg=BG_GLASS_BODY)
         row1.pack(fill="x")
 
-        gap = self._s(8)
+        gap = self._s(6)
         self.btn_scan = GlassButton(
             row1,
-            text="Scan Devices",
+            text="Scan",
             icon=ICO_SCAN,
             command=self.on_scan_clicked,
             theme=THEME_BLUE,
             scale_fn=self._s,
             icon_family=self.icon_family,
             text_family=self.text_family,
+            pad_x=11,
         )
         self.btn_scan.pack(side="left", padx=(0, gap))
 
         self.btn_flash = GlassButton(
             row1,
-            text="Flash All Ready",
+            text="Flash Ready",
             icon=ICO_BOLT,
             command=self.on_flash_clicked,
             theme=THEME_EMERALD,
             scale_fn=self._s,
             icon_family=self.icon_family,
             text_family=self.text_family,
+            pad_x=12,
         )
         self.btn_flash.pack(side="left", padx=(0, gap))
 
+        self.btn_retry = GlassButton(
+            row1,
+            text="Retry Failed",
+            icon=ICO_RETRY,
+            command=self.on_retry_failed_clicked,
+            theme=THEME_AMBER,
+            scale_fn=self._s,
+            icon_family=self.icon_family,
+            text_family=self.text_family,
+            pad_x=11,
+        )
+        self.btn_retry.configure(state="disabled")
+        self.btn_retry.pack(side="left", padx=(0, gap))
+
+        self.btn_stop = GlassButton(
+            row1,
+            text="Stop Queue",
+            icon=ICO_STOP,
+            command=self.on_stop_clicked,
+            theme=THEME_RUBY,
+            scale_fn=self._s,
+            icon_family=self.icon_family,
+            text_family=self.text_family,
+            pad_x=11,
+        )
+        self.btn_stop.configure(state="disabled")
+        self.btn_stop.pack(side="left", padx=(0, gap))
+
         self.btn_watch = GlassButton(
             row1,
-            text="Watch Hub: OFF",
+            text="Watch: OFF",
             icon=ICO_USB,
             command=self.on_toggle_watch,
             theme=THEME_NEUTRAL,
             scale_fn=self._s,
             icon_family=self.icon_family,
             text_family=self.text_family,
+            pad_x=11,
         )
-        self.btn_watch.pack(side="left", padx=(0, self._s(10)))
+        self.btn_watch.pack(side="left", padx=(0, self._s(8)))
 
         # Soft vertical glass divider
-        tk.Frame(row1, bg=BORDER_SUBTLE, width=1, height=self._s(22)).pack(side="left", padx=(0, self._s(10)))
+        tk.Frame(row1, bg=BORDER_SUBTLE, width=1, height=self._s(22)).pack(side="left", padx=(0, self._s(8)))
 
-        self.btn_install_kitsune = GlassButton(
+        self.btn_identify = GlassButton(
             row1,
-            text="Install Kitsune",
-            icon=ICO_APK,
-            command=self.on_install_kitsune_clicked,
-            theme=THEME_AMETHYST,
-            scale_fn=self._s,
-            icon_family=self.icon_family,
-            text_family=self.text_family,
-        )
-        self.btn_install_kitsune.pack(side="left", padx=(0, gap))
-
-        self.btn_wifi = GlassButton(
-            row1,
-            text="Connect WiFi",
-            icon=ICO_WIFI,
-            command=self.on_connect_wifi_clicked,
+            text="Identify",
+            icon=ICO_IDENTIFY,
+            command=self.on_identify_clicked,
             theme=THEME_TEAL,
             scale_fn=self._s,
             icon_family=self.icon_family,
             text_family=self.text_family,
+            pad_x=11,
         )
-        self.btn_wifi.pack(side="left", padx=(0, gap))
+        self.btn_identify.pack(side="left", padx=(0, gap))
+
+        self.btn_reboot = GlassButton(
+            row1,
+            text="Reboot ▾",
+            icon=ICO_POWER,
+            command=self._open_reboot_menu,
+            theme=THEME_NEUTRAL,
+            scale_fn=self._s,
+            icon_family=self.icon_family,
+            text_family=self.text_family,
+            pad_x=11,
+        )
+        self.btn_reboot.pack(side="left", padx=(0, gap))
+
+        self._reboot_menu = self._make_dark_menu(self.btn_reboot)
+        self._reboot_menu.add_command(
+            label="  Reboot -> Download Mode  ",
+            command=lambda: self._run_mass_reboot(self._get_checked_devices(), "download"),
+        )
+        self._reboot_menu.add_command(
+            label="  Reboot -> Recovery Mode (ADB)  ",
+            command=lambda: self._run_mass_reboot(self._get_checked_devices(), "recovery"),
+        )
+        self._reboot_menu.add_command(
+            label="  Reboot -> Normal System / Exit Download  ",
+            command=lambda: self._run_mass_reboot(self._get_checked_devices(), "normal"),
+        )
+
+        self.btn_tools = GlassButton(
+            row1,
+            text="ADB & Tools ▾",
+            icon=ICO_TOOLS,
+            command=self._open_tools_menu,
+            theme=THEME_AMETHYST,
+            scale_fn=self._s,
+            icon_family=self.icon_family,
+            text_family=self.text_family,
+            pad_x=11,
+        )
+        self.btn_tools.pack(side="left", padx=(0, gap))
+
+        self._tools_menu = self._make_dark_menu(self.btn_tools)
+        self._tools_menu.add_command(label="  Install Kitsune / Magisk (ADB)  ", command=self.on_install_kitsune_clicked)
+        self._tools_menu.add_command(label="  Install Custom APK... (ADB)  ", command=self.on_install_custom_apk_clicked)
+        self._tools_menu.add_command(label="  Connect WiFi Massal... (ADB)  ", command=self.on_connect_wifi_clicked)
+        self._tools_menu.add_separator()
+        self._tools_menu.add_command(label="  Pilih File Custom AP (.tar/.tar.md5)...  ", command=self._prompt_custom_ap)
+        self._tools_menu.add_command(label="  Pilih File Custom CSC (.tar/.tar.md5)...  ", command=self._prompt_custom_csc)
+        self._tools_menu.add_command(label="  Reset AP & CSC ke Default (Root + HOME_CSC)  ", command=self._reset_ap_csc_defaults)
+        self._tools_menu.add_separator()
+        self._tools_menu.add_command(label="  Cek Bentrok Port (Odin3 / SmartSwitch)  ", command=self.on_check_conflicts_clicked)
+        self._tools_menu.add_command(label="  Pilih Semua Device (☑)  ", command=lambda: self._set_all_selection(True))
+        self._tools_menu.add_command(label="  Hapus Semua Pilihan (☐)  ", command=lambda: self._set_all_selection(False))
 
         self.btn_reload_fw = GlassButton(
             row1,
@@ -1516,37 +1645,73 @@ class OneClickRootGUI:
             scale_fn=self._s,
             icon_family=self.icon_family,
             text_family=self.text_family,
+            pad_x=11,
         )
         self.btn_reload_fw.pack(side="right")
 
         # Frosted hairline divider
         tk.Frame(host, bg="#21314d", height=1).pack(fill="x", pady=(self._s(8), self._s(8)))
 
-        # Row 2: Smooth Glass Toggle Switches + Recessed Glass Selectors
+        # Row 2: AP & CSC Selectors + Toggle Switches + Backend & Workers
         row2 = tk.Frame(host, bg=BG_GLASS_BODY)
         row2.pack(fill="x")
 
-        self.auto_kitsune_var = tk.BooleanVar(value=True)
-        self.auto_kitsune_switch = GlassSwitch(
-            row2,
-            text="Auto-Install Kitsune",
-            variable=self.auto_kitsune_var,
-            accent_theme=THEME_AMETHYST,
-            scale_fn=self._s,
-            text_family=self.text_family,
+        init_ap = (
+            AP_OPT_CUSTOM
+            if self.cfg.flashing.ap_mode == "custom" and self.cfg.flashing.custom_ap_path
+            else (AP_OPT_STOCK if self.cfg.flashing.ap_mode == "stock" else AP_OPT_ROOT)
         )
-        self.auto_kitsune_switch.pack(side="left", padx=(0, self._s(18)))
+        self.ap_choice_var = tk.StringVar(value=init_ap)
+        self.ap_pill = GlassDropdown(
+            row2,
+            variable=self.ap_choice_var,
+            values=AP_OPTIONS,
+            scale_fn=self._s,
+            icon_family=self.icon_family,
+            text_family=self.text_family,
+            on_select=self._on_ap_mode_selected,
+        )
+        self.ap_pill.pack(side="left", padx=(0, self._s(8)))
+
+        init_csc = (
+            CSC_OPT_CUSTOM
+            if self.cfg.flashing.csc_mode == "custom" and self.cfg.flashing.custom_csc_path
+            else (CSC_OPT_WIPE if self.cfg.flashing.csc_mode == "csc" else CSC_OPT_HOME)
+        )
+        self.csc_choice_var = tk.StringVar(value=init_csc)
+        self.csc_pill = GlassDropdown(
+            row2,
+            variable=self.csc_choice_var,
+            values=CSC_OPTIONS,
+            scale_fn=self._s,
+            icon_family=self.icon_family,
+            text_family=self.text_family,
+            on_select=self._on_csc_mode_selected,
+        )
+        self.csc_pill.pack(side="left", padx=(0, self._s(14)))
 
         self.quick_root_var = tk.BooleanVar(value=self.cfg.flashing.quick_root_only)
         self.quick_root_switch = GlassSwitch(
             row2,
-            text="Quick Root (boot + vbmeta)",
+            text="Quick (boot+vbmeta)",
             variable=self.quick_root_var,
             accent_theme=THEME_EMERALD,
             scale_fn=self._s,
             text_family=self.text_family,
         )
-        self.quick_root_switch.pack(side="left")
+        self.quick_root_switch.pack(side="left", padx=(0, self._s(14)))
+        self.quick_root_var.trace_add("write", lambda *_: self._on_flash_option_changed())
+
+        self.auto_kitsune_var = tk.BooleanVar(value=False)
+        self.auto_kitsune_switch = GlassSwitch(
+            row2,
+            text="Auto Kitsune",
+            variable=self.auto_kitsune_var,
+            accent_theme=THEME_AMETHYST,
+            scale_fn=self._s,
+            text_family=self.text_family,
+        )
+        self.auto_kitsune_switch.pack(side="left")
 
         # Right side controls
         cfg_right = tk.Frame(row2, bg=BG_GLASS_BODY)
@@ -1558,7 +1723,7 @@ class OneClickRootGUI:
             bg=BG_GLASS_BODY,
             fg=FG_MUTED,
             font=(self.text_family, 9),
-        ).pack(side="left", padx=(0, self._s(7)))
+        ).pack(side="left", padx=(0, self._s(6)))
 
         self.backend_var = tk.StringVar(value=self.cfg.backend)
         self.backend_pill = GlassDropdown(
@@ -1569,7 +1734,7 @@ class OneClickRootGUI:
             icon_family=self.icon_family,
             text_family=self.text_family,
         )
-        self.backend_pill.pack(side="left", padx=(0, self._s(16)))
+        self.backend_pill.pack(side="left", padx=(0, self._s(12)))
 
         tk.Label(
             cfg_right,
@@ -1577,7 +1742,7 @@ class OneClickRootGUI:
             bg=BG_GLASS_BODY,
             fg=FG_MUTED,
             font=(self.text_family, 9),
-        ).pack(side="left", padx=(0, self._s(7)))
+        ).pack(side="left", padx=(0, self._s(6)))
 
         self.workers_var = tk.IntVar(value=self.cfg.flashing.max_workers)
         self.workers_stepper = GlassStepper(
@@ -1615,6 +1780,7 @@ class OneClickRootGUI:
         table_wrap.columnconfigure(0, weight=1)
 
         cols = (
+            "sel",
             "port",
             "serial",
             "mode",
@@ -1630,27 +1796,28 @@ class OneClickRootGUI:
             "progress",
             "message",
         )
-        self.dev_tree = ttk.Treeview(table_wrap, columns=cols, show="headings", selectmode="browse")
+        self.dev_tree = ttk.Treeview(table_wrap, columns=cols, show="headings", selectmode="extended")
 
         hdr_font = tkfont.Font(family=self.text_family, size=9, weight="bold")
         headings = [
+            ("sel", "☑", 34, "center"),
             ("port", "Port / ID", 64, "w"),
             ("serial", "Serial Number", 98, "w"),
             ("mode", "Mode", 94, "w"),
             ("model", "Model", 68, "center"),
             ("bootloader", "Bootloader", 104, "w"),
             ("bit", "BIT", 38, "center"),
-            ("bl_status", "BL Unlock", 114, "w"),
-            ("root_status", "Root", 88, "w"),
-            ("magisk_app", "Kitsune/Magisk", 102, "w"),
+            ("bl_status", "BL Unlock", 112, "w"),
+            ("root_status", "Root", 86, "w"),
+            ("magisk_app", "Kitsune/Magisk", 100, "w"),
             ("csc", "CSC", 42, "center"),
-            ("firmware", "Firmware", 72, "center"),
+            ("firmware", "Firmware", 86, "center"),
             ("status", "Status", 80, "center"),
-            ("progress", "Progress", 62, "e"),
-            ("message", "Keterangan", 195, "w"),
+            ("progress", "Progress", 60, "e"),
+            ("message", "Keterangan", 190, "w"),
         ]
         for col_id, title, base_w, anchor in headings:
-            min_hdr_w = hdr_font.measure(title) + self._s(18)
+            min_hdr_w = hdr_font.measure(title) + self._s(16)
             col_w = max(self._s(base_w), min_hdr_w)
             self.dev_tree.heading(col_id, text=title)
             self.dev_tree.column(
@@ -1669,6 +1836,7 @@ class OneClickRootGUI:
         self.dev_tree.tag_configure("flashing", foreground="#38bdf8")
         self.dev_tree.tag_configure("done", foreground="#4ade80")
         self.dev_tree.tag_configure("failed", foreground="#f87171")
+        self.dev_tree.tag_configure("cancelled", foreground="#fbbf24")
 
         yscroll = ttk.Scrollbar(table_wrap, orient="vertical", command=self.dev_tree.yview)
         xscroll = ttk.Scrollbar(table_wrap, orient="horizontal", command=self.dev_tree.xview)
@@ -1678,6 +1846,11 @@ class OneClickRootGUI:
         yscroll.grid(row=0, column=1, sticky="ns")
         xscroll.grid(row=1, column=0, sticky="ew")
         self.dev_tree.bind("<<TreeviewSelect>>", self._on_device_selected)
+        self.dev_tree.bind("<Button-1>", self._on_tree_left_click, add="+")
+        self.dev_tree.bind("<Button-3>", self._on_tree_right_click)
+        self.dev_tree.bind("<space>", self._on_tree_space_toggle)
+
+        self._ctx_menu = self._make_dark_menu(self.dev_tree)
 
         # Footer Inspector + Rounded Capsule Progress Bar
         footer = tk.Frame(parent, bg=BG_GLASS_BODY, pady=self._s(4))
@@ -1756,16 +1929,18 @@ class OneClickRootGUI:
         fw_box.rowconfigure(0, weight=1)
         fw_box.columnconfigure(0, weight=1)
 
-        cols = ("model", "bit", "bl", "ap", "cp", "home_csc")
+        cols = ("model", "bit", "bl", "ap_root", "ap_stock", "cp", "home_csc", "csc_wipe")
         self.fw_tree = ttk.Treeview(fw_box, columns=cols, show="headings", height=10)
         hdr_font = tkfont.Font(family=self.text_family, size=9, weight="bold")
         fw_headings = [
-            ("model", "Model", 95, "center"),
-            ("bit", "BIT", 65, "center"),
-            ("bl", "BL Archive", 230, "w"),
-            ("ap", "AP (Magisk Patched)", 240, "w"),
-            ("cp", "CP Archive", 230, "w"),
-            ("home_csc", "HOME_CSC (Keep Data)", 250, "w"),
+            ("model", "Model", 85, "center"),
+            ("bit", "BIT", 55, "center"),
+            ("bl", "BL Archive", 180, "w"),
+            ("ap_root", "AP (Patched/Root)", 190, "w"),
+            ("ap_stock", "AP Bawaan (Stock)", 190, "w"),
+            ("cp", "CP Archive", 175, "w"),
+            ("home_csc", "HOME_CSC (Aman)", 195, "w"),
+            ("csc_wipe", "CSC (Wipe Data)", 185, "w"),
         ]
         for col_id, title, base_w, anchor in fw_headings:
             min_w = hdr_font.measure(title) + self._s(18)
@@ -1774,7 +1949,7 @@ class OneClickRootGUI:
                 col_id,
                 width=max(self._s(base_w), min_w),
                 minwidth=min_w,
-                stretch=(col_id == "home_csc"),
+                stretch=(col_id == "csc_wipe"),
                 anchor=anchor,  # type: ignore[arg-type]
             )
 
@@ -1921,6 +2096,24 @@ class OneClickRootGUI:
             return "BELUM ADA"
         return "-"
 
+    def _format_fw_mode_summary(self) -> str:
+        ap_m = self.cfg.flashing.ap_mode
+        csc_m = self.cfg.flashing.csc_mode
+        if ap_m == "custom" and self.cfg.flashing.custom_ap_path:
+            ap_lbl = f"AP:{Path(self.cfg.flashing.custom_ap_path).name[:18]}"
+        elif ap_m == "stock":
+            ap_lbl = "Stock (Non-Root)"
+        else:
+            ap_lbl = "Patched (Root)"
+
+        if csc_m == "custom" and self.cfg.flashing.custom_csc_path:
+            csc_lbl = f"CSC:{Path(self.cfg.flashing.custom_csc_path).name[:18]}"
+        elif csc_m == "csc":
+            csc_lbl = "CSC (Wipe)"
+        else:
+            csc_lbl = "HOME_CSC"
+        return f"{ap_lbl} • {csc_lbl}"
+
     def _refresh_firmware_tab(self) -> None:
         for item in self.fw_tree.get_children():
             self.fw_tree.delete(item)
@@ -1935,26 +2128,62 @@ class OneClickRootGUI:
                     fw.model,
                     f"BIT {fw.bit_char}",
                     fw.bl_path.name if fw.bl_path else "-",
-                    fw.ap_path.name if fw.ap_path else "-",
+                    fw.ap_patched_path.name if fw.ap_patched_path else "-",
+                    fw.ap_stock_path.name if fw.ap_stock_path else "-",
                     fw.cp_path.name if fw.cp_path else "-",
                     fw.home_csc_path.name if fw.home_csc_path else "-",
+                    fw.csc_wipe_path.name if fw.csc_wipe_path else "-",
                 ),
                 tags=(stripe,),
             )
 
-        bits_str = ", ".join(f"BIT_{fw.bit_char}" for fw in available) if available else "Folder firmware kosong"
-        self.card_fw.set_values(f"{len(available)} BIT Ready", bits_str)
+        mode_summary = self._format_fw_mode_summary()
+        val_txt = (
+            f"{len(available)} BIT Ready"
+            if available
+            else ("Custom AP" if self.cfg.flashing.ap_mode == "custom" and self.cfg.flashing.custom_ap_path else "0 BIT Ready")
+        )
+        self.card_fw.set_values(val_txt, mode_summary)
 
         if self.fw_mgr.warnings:
             self.fw_warn_lbl.configure(
                 fg="#fbbf24",
-                text="HOME_CSC Safety Guard:\n" + "\n".join(f"• {w}" for w in self.fw_mgr.warnings),
+                text=f"Mode Aktif: {mode_summary}\n" + "\n".join(f"• {w}" for w in self.fw_mgr.warnings),
             )
         else:
-            self.fw_warn_lbl.configure(fg="#34d399", text="Semua folder firmware bersih dan valid (HOME_CSC Guard aktif).")
+            self.fw_warn_lbl.configure(
+                fg="#34d399",
+                text=f"Mode Aktif: {mode_summary}  |  Semua folder firmware valid.",
+            )
 
-    def _render_scanned_devices(self, devices: list[DeviceInfo]) -> None:
+    def _update_flash_button_label(self) -> None:
+        n = sum(1 for d in self.devices if d.device_id in self.selected_ids)
+        if self.devices:
+            self.btn_flash.set_appearance(text=f"Flash ({n}/{len(self.devices)})")
+        else:
+            self.btn_flash.set_appearance(text="Flash Ready")
+        all_checked = bool(self.devices) and n == len(self.devices)
+        self.dev_tree.heading("sel", text="☑" if all_checked else "☐")
+
+    def _update_retry_button_state(self) -> None:
+        retry_n = sum(
+            1 for j in self._last_jobs_by_id.values() if j.status in (JobStatus.FAILED, JobStatus.CANCELLED)
+        )
+        if retry_n > 0 and not self.is_flashing:
+            self.btn_retry.set_appearance(text=f"Retry ({retry_n})")
+            self.btn_retry.configure(state="normal")
+        else:
+            self.btn_retry.set_appearance(text="Retry Failed")
+            self.btn_retry.configure(state="disabled")
+
+    def _render_scanned_devices(self, devices: list[DeviceInfo], *, reset_selection: bool = True) -> None:
         self.devices = devices
+        valid_ids = {d.device_id for d in devices}
+        if reset_selection:
+            self.selected_ids = set(valid_ids)
+        else:
+            self.selected_ids &= valid_ids
+
         for item in self.dev_tree.get_children():
             self.dev_tree.delete(item)
 
@@ -1973,35 +2202,46 @@ class OneClickRootGUI:
         self.card_bl.set_values(f"{unlocked_n} Unlocked", f"{locked_n} Locked  •  {unknown_n} Unknown")
         self.card_root.set_values(f"{rooted_n} Rooted", f"{app_n} Kitsune Mask aktif")
 
+        self.cfg.flashing.quick_root_only = bool(self.quick_root_var.get())
+
         for idx, dev in enumerate(devices):
             stripe = "even" if idx % 2 == 0 else "odd"
             fw, reason = self.fw_mgr.match_firmware(dev.model, dev.bit_num)
-            fw_str = f"BIT_{fw.bit_char}" if fw else "-"
+            if fw:
+                fw_tag = "Stock" if fw.is_stock_ap else "Root"
+                fw_str = f"BIT_{fw.bit_char} ({fw_tag})"
+            else:
+                fw_str = "-"
+
+            is_stock_flash = fw.is_stock_ap if fw else (self.cfg.flashing.ap_mode == "stock")
             if dev.mode == DeviceMode.ADB_UNAUTHORIZED and not dev.model:
                 status_str = "IZINKAN ADB"
                 msg = "Klik 'Izinkan USB Debugging' di layar HP lalu klik Scan"
                 tag = "unknown"
-            elif dev.bootloader_status == BootloaderStatus.LOCKED:
+            elif dev.bootloader_status == BootloaderStatus.LOCKED and not is_stock_flash:
                 status_str = "BL LOCKED"
-                msg = "Unlock bootloader terlebih dahulu sebelum root"
+                msg = "Unlock BL dulu (atau ubah AP ke Bawaan/Stock untuk flash non-root)"
                 tag = "locked"
             elif fw:
                 status_str = "READY"
+                target_desc = f"{'Stock' if fw.is_stock_ap else 'Root'} + {fw.active_csc_slot}"
                 if dev.mode != DeviceMode.DOWNLOAD_MODE:
-                    msg = f"HP Nyala -> Auto-Reboot DL + Flash {fw.folder.name}"
+                    msg = f"HP Nyala -> Auto-Reboot DL + Flash BIT_{fw.bit_char} ({target_desc})"
                 else:
-                    msg = f"Download Mode -> Siap flash {fw.folder.name}"
-                tag = "unlocked" if dev.bootloader_status == BootloaderStatus.UNLOCKED else "unknown"
+                    msg = f"Download Mode -> Siap flash BIT_{fw.bit_char} ({target_desc})"
+                tag = "unlocked" if (dev.bootloader_status == BootloaderStatus.UNLOCKED or is_stock_flash) else "unknown"
             else:
                 status_str = "NO FW"
                 msg = reason
                 tag = "unknown"
 
+            chk = "☑" if dev.device_id in self.selected_ids else "☐"
             self.dev_tree.insert(
                 "",
                 "end",
                 iid=dev.device_id,
                 values=(
+                    chk,
                     dev.display_port,
                     dev.display_serial,
                     dev.mode.value,
@@ -2019,25 +2259,35 @@ class OneClickRootGUI:
                 ),
                 tags=(stripe, tag),
             )
+        self._update_flash_button_label()
+        self._update_retry_button_state()
 
     def _render_jobs_snapshot(self, jobs: list[FlashJob]) -> None:
         if not jobs:
             return
         total_pct = 0.0
         for idx, job in enumerate(jobs):
+            self._last_jobs_by_id[job.device.device_id] = job
             stripe = "even" if idx % 2 == 0 else "odd"
             dev = job.device
             total_pct += job.progress
-            fw_str = f"BIT_{job.firmware.bit_char}" if job.firmware else "-"
+            if job.firmware:
+                fw_str = f"BIT_{job.firmware.bit_char} ({'Stock' if job.firmware.is_stock_ap else 'Root'})"
+            else:
+                fw_str = "-"
             tag = "flashing"
             if job.status == JobStatus.DONE:
                 tag = "done"
             elif job.status == JobStatus.FAILED:
                 tag = "failed"
+            elif job.status == JobStatus.CANCELLED:
+                tag = "cancelled"
             elif job.status == JobStatus.SKIPPED:
                 tag = "locked" if dev.bootloader_status == BootloaderStatus.LOCKED else "unknown"
 
+            chk = "☑" if dev.device_id in self.selected_ids else "☐"
             vals = (
+                chk,
                 dev.display_port,
                 dev.display_serial,
                 dev.mode.value,
@@ -2068,25 +2318,244 @@ class OneClickRootGUI:
         self.progress_var.set(avg_pct)
         self.pct_label.configure(text=f"{avg_pct:5.1f}%")
 
+    # ------------------------------------------------------------------
+    # Per-Device Selection & Right-Click Context Menu
+    # ------------------------------------------------------------------
+    def _find_device(self, dev_id: str) -> Optional[DeviceInfo]:
+        for d in self.devices:
+            if d.device_id == dev_id:
+                return d
+        return None
+
+    def _get_checked_devices(self) -> list[DeviceInfo]:
+        return [d for d in self.devices if d.device_id in self.selected_ids]
+
+    def _get_highlighted_devices(self) -> list[DeviceInfo]:
+        found: list[DeviceInfo] = []
+        for iid in self.dev_tree.selection():
+            d = self._find_device(iid)
+            if d is not None:
+                found.append(d)
+        return found
+
+    def _toggle_device_check(self, dev_id: str) -> None:
+        if dev_id in self.selected_ids:
+            self.selected_ids.discard(dev_id)
+        else:
+            self.selected_ids.add(dev_id)
+        if self.dev_tree.exists(dev_id):
+            self.dev_tree.set(dev_id, "sel", "☑" if dev_id in self.selected_ids else "☐")
+        self._update_flash_button_label()
+
+    def _set_all_selection(self, checked: bool) -> None:
+        if checked:
+            self.selected_ids = {d.device_id for d in self.devices}
+        else:
+            self.selected_ids.clear()
+        for d in self.devices:
+            if self.dev_tree.exists(d.device_id):
+                self.dev_tree.set(d.device_id, "sel", "☑" if checked else "☐")
+        self._update_flash_button_label()
+
+    def _on_tree_left_click(self, event: tk.Event) -> Optional[str]:  # type: ignore[type-arg]
+        region = self.dev_tree.identify_region(event.x, event.y)
+        col = self.dev_tree.identify_column(event.x)
+        if col != "#1":
+            return None
+        if region == "heading":
+            all_on = bool(self.devices) and len(self.selected_ids) == len(self.devices)
+            self._set_all_selection(not all_on)
+            return "break"
+        if region == "cell":
+            iid = self.dev_tree.identify_row(event.y)
+            if iid:
+                self._toggle_device_check(iid)
+                return "break"
+        return None
+
+    def _on_tree_space_toggle(self, _event: object) -> str:
+        for iid in self.dev_tree.selection():
+            self._toggle_device_check(iid)
+        return "break"
+
+    def _on_tree_right_click(self, event: tk.Event) -> None:  # type: ignore[type-arg]
+        iid = self.dev_tree.identify_row(event.y)
+        if iid and iid not in self.dev_tree.selection():
+            self.dev_tree.selection_set(iid)
+
+        targets = self._get_highlighted_devices()
+        if not targets:
+            return
+
+        label_tag = f"{targets[0].display_port}" if len(targets) == 1 else f"{len(targets)} HP Terpilih"
+        self._ctx_menu.delete(0, "end")
+        self._ctx_menu.add_command(
+            label=f"  Flash {label_tag} Sekarang  ",
+            command=lambda t=targets: self._confirm_and_flash(t),
+        )
+        self._ctx_menu.add_command(
+            label=f"  Identify HP Fisik ({label_tag})  ",
+            command=lambda t=targets: self._run_identify_devices(t),
+        )
+        self._ctx_menu.add_command(
+            label=f"  Toggle Centang Pilihan ({label_tag})  ",
+            command=lambda t=targets: [self._toggle_device_check(d.device_id) for d in t],
+        )
+        self._ctx_menu.add_separator()
+        self._ctx_menu.add_command(
+            label=f"  Reboot -> Download Mode ({label_tag})  ",
+            command=lambda t=targets: self._run_mass_reboot(t, "download"),
+        )
+        self._ctx_menu.add_command(
+            label=f"  Reboot -> Recovery Mode ({label_tag})  ",
+            command=lambda t=targets: self._run_mass_reboot(t, "recovery"),
+        )
+        self._ctx_menu.add_command(
+            label=f"  Reboot -> Normal / Exit Download ({label_tag})  ",
+            command=lambda t=targets: self._run_mass_reboot(t, "normal"),
+        )
+        self._ctx_menu.add_separator()
+        self._ctx_menu.add_command(
+            label=f"  Install Kitsune / Magisk ({label_tag})  ",
+            command=lambda t=targets: self._trigger_kitsune_on(t),
+        )
+        self._ctx_menu.add_command(
+            label=f"  Install Custom APK... ({label_tag})  ",
+            command=lambda t=targets: self._prompt_and_install_custom_apk(t),
+        )
+        self._ctx_menu.add_command(
+            label=f"  Connect WiFi... ({label_tag})  ",
+            command=lambda t=targets: self._open_wifi_dialog(t),
+        )
+        self._ctx_menu.add_separator()
+        self._ctx_menu.add_command(
+            label="  Salin Serial Number  ",
+            command=lambda t=targets: self._copy_to_clipboard(", ".join(d.display_serial for d in t), "Serial Number"),
+        )
+        self._ctx_menu.add_command(
+            label="  Salin Detail Port & Status  ",
+            command=lambda t=targets: self._copy_rows_detail(t),
+        )
+        self._ctx_menu.tk_popup(event.x_root, event.y_root)
+
+    def _copy_to_clipboard(self, text: str, label: str) -> None:
+        self.root.clipboard_clear()
+        self.root.clipboard_append(text)
+        self._log(f"{label} disalin ke clipboard: {text}")
+
+    def _copy_rows_detail(self, targets: list[DeviceInfo]) -> None:
+        lines = [
+            f"{d.display_port}\tSN:{d.display_serial}\t{d.model}\tBIT:{d.bit_char or '?'}\tBL:{d.bootloader_status.value}\tRoot:{d.root_status.value}"
+            for d in targets
+        ]
+        self._copy_to_clipboard("\n".join(lines), f"Detail {len(targets)} HP")
+
     def _on_device_selected(self, _event: object) -> None:
         sel = self.dev_tree.selection()
         if not sel:
             return
         vals = self.dev_tree.item(sel[0], "values")
-        if vals:
+        if vals and len(vals) >= 15:
             self.detail_var.set(
-                f"Port: {vals[0]}  •  Serial: {vals[1]}  •  Model: {vals[3]} (BIT {vals[5]})  •  "
-                f"BL: {vals[6]}  •  Root: {vals[7]}  •  App: {vals[8]}  •  {vals[13]}"
+                f"Port: {vals[1]}  •  Serial: {vals[2]}  •  Model: {vals[4]} (BIT {vals[6]})  •  "
+                f"BL: {vals[7]}  •  Root: {vals[8]}  •  App: {vals[9]}  •  {vals[14]}"
             )
 
     # ------------------------------------------------------------------
-    # Button Actions (100% Preserved Functionality)
+    # AP / CSC Custom & Stock Selection
+    # ------------------------------------------------------------------
+    def _open_reboot_menu(self) -> None:
+        x = self.btn_reboot.winfo_rootx()
+        y = self.btn_reboot.winfo_rooty() + self.btn_reboot.winfo_height() + self._s(2)
+        self._reboot_menu.tk_popup(x, y)
+
+    def _open_tools_menu(self) -> None:
+        x = self.btn_tools.winfo_rootx()
+        y = self.btn_tools.winfo_rooty() + self.btn_tools.winfo_height() + self._s(2)
+        self._tools_menu.tk_popup(x, y)
+
+    def _on_ap_mode_selected(self, choice: str) -> None:
+        if choice == AP_OPT_CUSTOM:
+            if not self._prompt_custom_ap():
+                self.ap_choice_var.set(self._prev_ap_opt)
+            return
+        self._prev_ap_opt = choice
+        self.cfg.flashing.ap_mode = "stock" if choice == AP_OPT_STOCK else "root"
+        self._log(f"Mode AP diubah ke: {choice}")
+        self._on_flash_option_changed()
+
+    def _on_csc_mode_selected(self, choice: str) -> None:
+        if choice == CSC_OPT_CUSTOM:
+            if not self._prompt_custom_csc():
+                self.csc_choice_var.set(self._prev_csc_opt)
+            return
+        self._prev_csc_opt = choice
+        self.cfg.flashing.csc_mode = "csc" if choice == CSC_OPT_WIPE else "home_csc"
+        self._log(f"Mode CSC diubah ke: {choice}")
+        self._on_flash_option_changed()
+
+    def _prompt_custom_ap(self) -> bool:
+        init_dir = str(self.cfg.firmware_dir if self.cfg.firmware_dir.exists() else self.cfg.root_dir)
+        picked = filedialog.askopenfilename(
+            parent=self.root,
+            title="Pilih File AP (Stock AP_* atau Patched Magisk .tar / .tar.md5)",
+            initialdir=init_dir,
+            filetypes=[("Odin Firmware Tar", "*.tar *.md5"), ("All Files", "*.*")],
+        )
+        if not picked:
+            return bool(self.cfg.flashing.custom_ap_path and self.cfg.flashing.ap_mode == "custom")
+        self.cfg.flashing.custom_ap_path = picked
+        self.cfg.flashing.ap_mode = "custom"
+        self.ap_choice_var.set(AP_OPT_CUSTOM)
+        self._prev_ap_opt = AP_OPT_CUSTOM
+        self._log(f"Custom AP dipilih: {picked}")
+        self._on_flash_option_changed()
+        return True
+
+    def _prompt_custom_csc(self) -> bool:
+        init_dir = str(self.cfg.firmware_dir if self.cfg.firmware_dir.exists() else self.cfg.root_dir)
+        picked = filedialog.askopenfilename(
+            parent=self.root,
+            title="Pilih File CSC / HOME_CSC (.tar / .tar.md5)",
+            initialdir=init_dir,
+            filetypes=[("Odin Firmware Tar", "*.tar *.md5"), ("All Files", "*.*")],
+        )
+        if not picked:
+            return bool(self.cfg.flashing.custom_csc_path and self.cfg.flashing.csc_mode == "custom")
+        self.cfg.flashing.custom_csc_path = picked
+        self.cfg.flashing.csc_mode = "custom"
+        self.csc_choice_var.set(CSC_OPT_CUSTOM)
+        self._prev_csc_opt = CSC_OPT_CUSTOM
+        self._log(f"Custom CSC dipilih: {picked}")
+        self._on_flash_option_changed()
+        return True
+
+    def _reset_ap_csc_defaults(self) -> None:
+        self.cfg.flashing.ap_mode = "root"
+        self.cfg.flashing.csc_mode = "home_csc"
+        self.cfg.flashing.custom_ap_path = ""
+        self.cfg.flashing.custom_csc_path = ""
+        self._prev_ap_opt = AP_OPT_ROOT
+        self._prev_csc_opt = CSC_OPT_HOME
+        self.ap_choice_var.set(AP_OPT_ROOT)
+        self.csc_choice_var.set(CSC_OPT_HOME)
+        self._log("Mode AP & CSC dikembalikan ke default (Patched Root + HOME_CSC Keep Data).")
+        self._on_flash_option_changed()
+
+    def _on_flash_option_changed(self) -> None:
+        self.cfg.flashing.quick_root_only = bool(self.quick_root_var.get())
+        self._refresh_firmware_tab()
+        if self.devices and not self.is_flashing:
+            self._render_scanned_devices(self.devices, reset_selection=False)
+
+    # ------------------------------------------------------------------
+    # Button & Tool Actions
     # ------------------------------------------------------------------
     def on_reload_firmware(self) -> None:
         self.fw_mgr.reload()
         self._refresh_firmware_tab()
         if self.devices and not self.is_flashing:
-            self._render_scanned_devices(self.devices)
+            self._render_scanned_devices(self.devices, reset_selection=False)
         self._log("Repository firmware berhasil di-reload.")
 
     def on_open_firmware_dir(self) -> None:
@@ -2097,7 +2566,79 @@ class OneClickRootGUI:
         self.cfg.logs_dir.mkdir(parents=True, exist_ok=True)
         os.startfile(str(self.cfg.logs_dir))  # type: ignore[attr-defined]
 
+    def on_check_conflicts_clicked(self) -> None:
+        conflicts = detect_conflicting_flasher_apps()
+        if conflicts:
+            msg = f"Terdeteksi aplikasi flasher terbuka: {', '.join(conflicts)}. Tutup aplikasi tersebut agar COM port tidak terkunci!"
+            self._log(f"WARNING: {msg}")
+            messagebox.showwarning("Bentrok Port Terdeteksi", msg)
+        else:
+            msg = "Aman — tidak ada aplikasi Odin3 / SamFw / SmartSwitch / Kies yang mengunci COM port."
+            self._log(msg)
+            messagebox.showinfo("Cek Bentrok Port", msg)
+
+    def on_identify_clicked(self) -> None:
+        if not self.devices:
+            messagebox.showwarning("Tidak Ada HP", "Scan HP terlebih dahulu untuk menggunakan fitur Identify.")
+            return
+        targets = self._get_highlighted_devices() or self._get_checked_devices()
+        if not targets:
+            messagebox.showinfo("Identify Device", "Pilih baris HP di tabel atau centang (☑) device terlebih dahulu.")
+            return
+        self._run_identify_devices(targets)
+
+    def _run_identify_devices(self, targets: list[DeviceInfo]) -> None:
+        self._set_status("IDENTIFYING", "#2dd4bf")
+        self._log(f"Mengirim sinyal Identify ke {len(targets)} HP...")
+
+        def worker() -> None:
+            for dev in targets:
+                ok, msg = self.detector.identify_device(dev)
+                prefix = "Identify OK" if ok else "Identify Gagal"
+                self._ui_queue.put(("log", f"[{dev.display_port} | SN:{dev.display_serial}] {prefix}: {msg}"))
+            self._ui_queue.put(("tool_done", f"Identify selesai ({len(targets)} HP)."))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _run_mass_reboot(self, targets: list[DeviceInfo], mode_target: str) -> None:
+        if self.is_flashing:
+            messagebox.showwarning("Sedang Flashing", "Tunggu proses flashing selesai sebelum mengirim perintah Reboot.")
+            return
+        if not targets:
+            messagebox.showwarning("Tidak Ada Target", "Centang (☑) minimal 1 HP di tabel terlebih dahulu.")
+            return
+
+        label_map = {
+            "download": "Download Mode",
+            "recovery": "Recovery Mode",
+            "normal": "Normal System (Android)",
+        }
+        t_label = label_map.get(mode_target, mode_target)
+        if not messagebox.askyesno("Konfirmasi Reboot", f"Reboot {len(targets)} HP terpilih ke {t_label}?"):
+            return
+
+        self._set_status(f"REBOOTING ({mode_target.upper()})", "#fbbf24")
+        self._log(f"Mengirim perintah Reboot -> {t_label} ke {len(targets)} HP...")
+
+        def worker() -> None:
+            ok_n = 0
+            with ThreadPoolExecutor(max_workers=min(len(targets), max(1, int(self.workers_var.get())))) as pool:
+                futs = {pool.submit(self.detector.reboot_device, dev, mode_target): dev for dev in targets}
+                for fut, dev in futs.items():
+                    ok, msg = fut.result()
+                    if ok:
+                        ok_n += 1
+                    self._ui_queue.put(("log", f"[{dev.display_port} | SN:{dev.display_serial}] {msg}"))
+            self._ui_queue.put(("tool_done", f"Mass Reboot -> {t_label} selesai: {ok_n}/{len(targets)} berhasil."))
+
+        threading.Thread(target=worker, daemon=True).start()
+
     def on_install_kitsune_clicked(self) -> None:
+        if self.is_scanning or self.is_flashing:
+            return
+        self._trigger_kitsune_on(self._get_checked_devices())
+
+    def _trigger_kitsune_on(self, pool_devs: list[DeviceInfo]) -> None:
         if self.is_scanning or self.is_flashing:
             return
         apk_path = self.cfg.resolve_apk()
@@ -2108,47 +2649,74 @@ class OneClickRootGUI:
             )
             return
 
-        targets = [
-            d
-            for d in self.devices
-            if d.mode == DeviceMode.ADB_NORMAL
-            and d.adb_serial
-            and d.magisk_app_status != MagiskAppStatus.INSTALLED
-        ]
+        targets = [d for d in pool_devs if d.mode == DeviceMode.ADB_NORMAL and d.adb_serial]
         if not targets:
             messagebox.showinfo(
                 "Kitsune/Magisk",
-                "Tidak ada HP ADB yang perlu di-install (semua sudah terinstall Kitsune/Magisk atau tidak ada HP ADB).",
+                "Tidak ada HP ADB yang terpilih (pastikan HP menyala normal + USB Debugging aktif + tercentang ☑).",
             )
             return
 
-        self._install_kitsune_for_devices(targets, apk_path)
+        self._install_apk_for_devices(targets, apk_path, is_kitsune=True)
 
-    def _install_kitsune_for_devices(self, targets: list[DeviceInfo], apk_path: str) -> None:
-        self._set_status("INSTALLING KITSUNE", "#c084fc")
-        self.btn_install_kitsune.configure(state="disabled")
-        self._log(f"Menginstall {Path(apk_path).name} ke {len(targets)} HP via ADB...")
+    def on_install_custom_apk_clicked(self) -> None:
+        if self.is_scanning or self.is_flashing:
+            return
+        self._prompt_and_install_custom_apk(self._get_checked_devices())
+
+    def _prompt_and_install_custom_apk(self, pool_devs: list[DeviceInfo]) -> None:
+        targets = [d for d in pool_devs if d.mode == DeviceMode.ADB_NORMAL and d.adb_serial]
+        if not targets:
+            messagebox.showwarning(
+                "Tidak Ada HP ADB",
+                "Tidak ada HP ADB yang tercentang/terpilih.\nPastikan USB Debugging aktif lalu Scan ulang.",
+            )
+            return
+        apk_file = filedialog.askopenfilename(
+            parent=self.root,
+            title=f"Pilih File APK untuk Di-install ke {len(targets)} HP ADB",
+            initialdir=str(self.cfg.tools_dir),
+            filetypes=[("Android APK", "*.apk"), ("All Files", "*.*")],
+        )
+        if not apk_file:
+            return
+        self._install_apk_for_devices(targets, apk_file, is_kitsune=("kitsune" in Path(apk_file).name.lower() or "magisk" in Path(apk_file).name.lower()))
+
+    def _install_apk_for_devices(self, targets: list[DeviceInfo], apk_path: str, *, is_kitsune: bool = False) -> None:
+        apk_name = Path(apk_path).name
+        self._set_status("INSTALLING APK", "#c084fc")
+        self.btn_tools.configure(state="disabled")
+        self._log(f"Menginstall {apk_name} ke {len(targets)} HP via ADB...")
 
         def worker() -> None:
-            for dev in targets:
-                assert dev.adb_serial is not None
-                ok, msg = self.detector.install_apk_adb(dev.adb_serial, apk_path)
-                if ok:
-                    dev.magisk_app_status = MagiskAppStatus.INSTALLED
-                    dev.magisk_app_detail = "Kitsune Mask"
-                self._ui_queue.put(("log", f"[{dev.display_serial}] Install Kitsune: {msg}"))
-            self._ui_queue.put(("kitsune_done", None))
+            ok_n = 0
+            with ThreadPoolExecutor(max_workers=min(len(targets), max(1, int(self.workers_var.get())))) as pool:
+                futs = {pool.submit(self.detector.install_apk_adb, dev.adb_serial or "", apk_path): dev for dev in targets}
+                for fut, dev in futs.items():
+                    ok, msg = fut.result()
+                    if ok:
+                        ok_n += 1
+                        if is_kitsune:
+                            dev.magisk_app_status = MagiskAppStatus.INSTALLED
+                            dev.magisk_app_detail = "Kitsune Mask"
+                    self._ui_queue.put(("log", f"[{dev.display_serial}] Install {apk_name}: {msg}"))
+            self._ui_queue.put(("apk_done", (ok_n, len(targets), apk_name)))
 
         threading.Thread(target=worker, daemon=True).start()
 
     def on_connect_wifi_clicked(self) -> None:
         if self.is_scanning or self.is_flashing:
             return
-        targets = [d for d in self.devices if d.mode == DeviceMode.ADB_NORMAL and d.adb_serial]
+        self._open_wifi_dialog(self._get_checked_devices())
+
+    def _open_wifi_dialog(self, pool_devs: list[DeviceInfo]) -> None:
+        if self.is_scanning or self.is_flashing:
+            return
+        targets = [d for d in pool_devs if d.mode == DeviceMode.ADB_NORMAL and d.adb_serial]
         if not targets:
             messagebox.showwarning(
                 "Tidak Ada HP ADB",
-                "Tidak ada HP dalam mode ADB yang terdeteksi.\nPastikan HP menyala normal + USB Debugging aktif, lalu klik Scan Devices.",
+                "Tidak ada HP ADB yang tercentang/terpilih.\nPastikan HP menyala normal + USB Debugging aktif, lalu Scan.",
             )
             return
 
@@ -2284,7 +2852,7 @@ class OneClickRootGUI:
 
     def _run_mass_wifi_connect(self, targets: list[DeviceInfo], ssid: str, password: str, security: str) -> None:
         self._set_status("CONNECTING WIFI", "#2dd4bf")
-        self.btn_wifi.configure(state="disabled")
+        self.btn_tools.configure(state="disabled")
         self._log(f"Menghubungkan {len(targets)} HP ADB ke WiFi '{ssid}' ({security})...")
 
         def worker() -> None:
@@ -2338,6 +2906,7 @@ class OneClickRootGUI:
             return
         self._switch_page("devices")
         sim_devs = build_simulated_devices()
+        self._last_jobs_by_id.clear()
         self._render_scanned_devices(sim_devs)
         self._log("Menjalankan simulasi Dry-Run paralel pada 3 sample Samsung A04...")
         self._start_orchestrator(sim_devs, backend_override="dry_run")
@@ -2346,45 +2915,129 @@ class OneClickRootGUI:
         if self.is_flashing:
             return
         if not self.devices:
-            messagebox.showwarning("Tidak Ada HP", "Belum ada HP Samsung terdeteksi. Klik 'Scan Devices' terlebih dahulu.")
+            messagebox.showwarning("Tidak Ada HP", "Belum ada HP Samsung terdeteksi. Klik 'Scan' terlebih dahulu.")
             return
+        targets = self._get_checked_devices()
+        if not targets:
+            messagebox.showwarning("Belum Ada Pilihan", "Centang (☑) minimal 1 HP pada tabel untuk di-flash.")
+            return
+        self._confirm_and_flash(targets, preserve_previous_jobs=False)
 
+    def _confirm_and_flash(self, targets: list[DeviceInfo], *, preserve_previous_jobs: bool = False) -> None:
+        if self.is_flashing:
+            return
         backend_name = self.backend_var.get()
         if backend_name != "dry_run":
             conflicts = detect_conflicting_flasher_apps()
             conflict_note = (
-                f"\n\nPERINGATAN: Aplikasi [{', '.join(conflicts)}] terdeteksi sedang terbuka!\n"
-                "Sebaiknya TUTUP Odin3 terlebih dahulu agar COM port tidak bentrok.\n"
+                f"\n\nPERINGATAN PORT: [{', '.join(conflicts)}] terdeteksi sedang terbuka!\n"
+                "Tutup aplikasi tersebut dulu agar COM port tidak bentrok.\n"
                 if conflicts
                 else ""
             )
-            mode_desc = (
-                "Quick Root (hanya boot.img + vbmeta.img — ~10 detik)"
-                if self.quick_root_var.get()
-                else "Full Firmware Root (BL + AP Magisk + CP + HOME_CSC)"
+            ap_m = self.cfg.flashing.ap_mode
+            csc_m = self.cfg.flashing.csc_mode
+            is_wipe_csc = csc_m == "csc" or (
+                csc_m == "custom"
+                and self.cfg.flashing.custom_csc_path
+                and not Path(self.cfg.flashing.custom_csc_path).name.upper().startswith("HOME_CSC")
             )
+            if ap_m == "custom":
+                ap_desc = f"Custom AP ({Path(self.cfg.flashing.custom_ap_path).name})"
+            elif ap_m == "stock":
+                ap_desc = "AP Bawaan / Stock (Non-Root)"
+            else:
+                ap_desc = "AP Patched Magisk/Kitsune (Root)"
+
+            if self.quick_root_var.get():
+                ap_desc += " — Mode Quick (boot + vbmeta)"
+
+            if csc_m == "custom":
+                csc_desc = f"Custom CSC ({Path(self.cfg.flashing.custom_csc_path).name})"
+            elif csc_m == "csc":
+                csc_desc = "Full CSC (WIPE DATA / Factory Reset)"
+            else:
+                csc_desc = "HOME_CSC (Data Aman / Keep Data)"
+
+            wipe_warn = (
+                "\n\nPERINGATAN WIPE DATA: Anda memilih CSC Penuh (bukan HOME_CSC)!\n"
+                "Seluruh data pengguna di HP target akan TERHAPUS (Factory Reset)."
+                if is_wipe_csc and not self.quick_root_var.get()
+                else ""
+            )
+
             ok = messagebox.askyesno(
-                "Konfirmasi Mass-Flash",
-                f"Mulai flash paralel pada {len(self.devices)} device menggunakan '{backend_name}'?\n\n"
-                f"• Mode: {mode_desc}\n"
-                "• Proteksi HOME_CSC aktif (Data Aman)\n"
+                "Konfirmasi Flash",
+                f"Mulai flash pada {len(targets)} HP terpilih menggunakan '{backend_name}'?\n\n"
+                f"• AP : {ap_desc}\n"
+                f"• CSC: {csc_desc}\n"
                 "• Proteksi Anti-Rollback BIT aktif"
+                f"{wipe_warn}"
                 f"{conflict_note}",
             )
             if not ok:
                 return
 
         self._switch_page("devices")
-        self._start_orchestrator(self.devices, backend_override=backend_name)
+        self._start_orchestrator(targets, backend_override=backend_name, preserve_previous_jobs=preserve_previous_jobs)
 
-    def _start_orchestrator(self, target_devices: list[DeviceInfo], backend_override: str) -> None:
+    def on_retry_failed_clicked(self) -> None:
+        if self.is_flashing:
+            return
+        retry_devs = [
+            job.device
+            for job in self._last_jobs_by_id.values()
+            if job.status in (JobStatus.FAILED, JobStatus.CANCELLED)
+        ]
+        if not retry_devs:
+            messagebox.showinfo("Retry Failed", "Tidak ada HP dengan status FAILED atau CANCELLED.")
+            return
+        self._log(f"Mengulang flash (Retry) untuk {len(retry_devs)} HP yang gagal/dibatalkan...")
+        self._confirm_and_flash(retry_devs, preserve_previous_jobs=True)
+
+    def on_stop_clicked(self) -> None:
+        stopped_any = False
+        if self.watch_active:
+            self.watch_active = False
+            self.btn_watch.set_appearance(text="Watch: OFF", theme=THEME_NEUTRAL)
+            self._log("Watch Hub dihentikan.")
+            stopped_any = True
+
+        if self.orch is not None:
+            cancelled_n = self.orch.stop_pending()
+            self._log(
+                f"Stop Queue aktif: {cancelled_n} antrean dibatalkan (worker yang sedang menulis partisi diselesaikan aman agar HP tidak brick)."
+            )
+            self._set_status("STOPPING", "#fbbf24")
+            stopped_any = True
+
+        if not self.is_flashing and not self.watch_active:
+            self.btn_stop.configure(state="disabled")
+            if stopped_any:
+                self._set_status("STOPPED", "#fbbf24")
+
+    def _start_orchestrator(
+        self,
+        target_devices: list[DeviceInfo],
+        backend_override: str,
+        *,
+        preserve_previous_jobs: bool = False,
+    ) -> None:
         self.cfg.flashing.max_workers = max(1, int(self.workers_var.get()))
         self.cfg.flashing.quick_root_only = bool(self.quick_root_var.get())
         backend = create_backend(self.cfg, override=backend_override)
-        self._last_job_states.clear()
+        if not preserve_previous_jobs:
+            self._last_job_states.clear()
+            self._last_jobs_by_id.clear()
+        else:
+            for dev in target_devices:
+                self._last_job_states.pop(dev.device_id, None)
+
         self.progress_var.set(0.0)
         self.pct_label.configure(text="0.0%")
         self.is_flashing = True
+        self.btn_stop.configure(state="normal")
+        self.btn_retry.configure(state="disabled")
         self._set_status(f"FLASHING ({backend.name})", "#38bdf8")
 
         self.orch = MassFlashOrchestrator(
@@ -2394,7 +3047,7 @@ class OneClickRootGUI:
             backend=backend,
         )
         for dev in target_devices:
-            self.orch.submit_device(dev)
+            self.orch.submit_device(dev, force_retry=True)
 
     def on_toggle_watch(self) -> None:
         if not self.watch_active:
@@ -2405,26 +3058,31 @@ class OneClickRootGUI:
             self.cfg.flashing.quick_root_only = bool(self.quick_root_var.get())
             backend = create_backend(self.cfg, override=self.backend_var.get())
             self._last_job_states.clear()
+            self._last_jobs_by_id.clear()
             self.orch = MassFlashOrchestrator(
                 self.cfg,
                 detector=self.detector,
                 fw_manager=self.fw_mgr,
                 backend=backend,
             )
-            self.btn_watch.set_appearance(text="Watch Hub: ON", theme=THEME_RUBY)
+            self.btn_watch.set_appearance(text="Watch: ON", theme=THEME_RUBY)
+            self.btn_stop.configure(state="normal")
             self._set_status(f"WATCHING ({backend.name})", "#34d399")
             self._log(f"Watch Mode AKTIF (backend={backend.name}). Colok HP ke USB Hub untuk auto-flash.")
             threading.Thread(target=self._watch_loop, daemon=True).start()
         else:
             self.watch_active = False
-            self.btn_watch.set_appearance(text="Watch Hub: OFF", theme=THEME_NEUTRAL)
-            self._set_status("IDLE", "#38bdf8")
+            self.btn_watch.set_appearance(text="Watch: OFF", theme=THEME_NEUTRAL)
+            if not self.is_flashing:
+                self.btn_stop.configure(state="disabled")
+                self._set_status("IDLE", "#38bdf8")
             self._log("Watch Mode dihentikan.")
 
     def _watch_loop(self) -> None:
         while self.watch_active and self.orch is not None:
             try:
                 for dev in self.detector.scan_all():
+                    self.selected_ids.add(dev.device_id)
                     self.orch.submit_device(dev)
             except Exception as exc:  # noqa: BLE001
                 self._ui_queue.put(("log", f"Watch scan warning: {exc}"))
@@ -2443,8 +3101,9 @@ class OneClickRootGUI:
             if kind == "scan_done":
                 self.is_scanning = False
                 self.btn_scan.configure(state="normal")
+                self._last_jobs_by_id.clear()
                 devs = payload if isinstance(payload, list) else []
-                self._render_scanned_devices(devs)
+                self._render_scanned_devices(devs, reset_selection=True)
                 self._set_status("IDLE", "#38bdf8")
                 if devs:
                     for d in devs:
@@ -2455,16 +3114,23 @@ class OneClickRootGUI:
                         )
                 else:
                     self._log("Scan selesai: tidak ada HP Samsung yang terhubung.")
-            elif kind == "kitsune_done":
-                self.btn_install_kitsune.configure(state="normal")
+            elif kind == "apk_done":
+                self.btn_tools.configure(state="normal")
                 self._set_status("IDLE", "#38bdf8")
-                self._render_scanned_devices(self.devices)
+                self._render_scanned_devices(self.devices, reset_selection=False)
+                if isinstance(payload, tuple) and len(payload) == 3:
+                    ok_n, total_n, apk_name = payload
+                    self._log(f"Install '{apk_name}' selesai: {ok_n}/{total_n} HP berhasil.")
             elif kind == "wifi_done":
-                self.btn_wifi.configure(state="normal")
+                self.btn_tools.configure(state="normal")
                 self._set_status("IDLE", "#38bdf8")
                 if isinstance(payload, tuple) and len(payload) == 3:
                     ok_n, total_n, ssid_name = payload
                     self._log(f"Connect WiFi '{ssid_name}' selesai: {ok_n}/{total_n} HP berhasil.")
+            elif kind == "tool_done":
+                self._set_status("IDLE", "#38bdf8")
+                if payload:
+                    self._log(str(payload))
             elif kind == "error":
                 self.is_scanning = False
                 self.btn_scan.configure(state="normal")
@@ -2478,20 +3144,42 @@ class OneClickRootGUI:
             self._render_jobs_snapshot(jobs)
 
             if self.is_flashing and not self.watch_active:
-                if jobs and all(j.status in (JobStatus.DONE, JobStatus.FAILED, JobStatus.SKIPPED) for j in jobs):
+                if jobs and all(j.status in TERMINAL_JOB_STATUSES for j in jobs):
+                    was_cancelled = self.orch.is_cancelled
                     log_path = self.orch.log_path
                     self.orch.shutdown()
                     self.orch = None
                     self.is_flashing = False
-                    self._set_status("DONE", "#34d399")
-                    self._log(f"Batch selesai. Session log tersimpan: {log_path}")
+                    self.btn_stop.configure(state="disabled")
+                    self._update_retry_button_state()
+                    if was_cancelled:
+                        self._set_status("STOPPED", "#fbbf24")
+                        self._log(f"Antrean dihentikan. Session log tersimpan: {log_path}")
+                    else:
+                        has_fail = any(j.status == JobStatus.FAILED for j in jobs)
+                        self._set_status("DONE (WITH ERRORS)" if has_fail else "DONE", "#fbbf24" if has_fail else "#34d399")
+                        self._log(f"Batch selesai. Session log tersimpan: {log_path}")
 
         self.root.after(150, self._poll_ui_tick)
 
     def _run_self_test(self) -> None:
         """Automated smoke-test for headless verification of compiled GUI .exe."""
-        self._render_scanned_devices(build_simulated_devices())
-        self.root.after(400, self.on_close)
+        assert self.auto_kitsune_var.get() is False, "Auto Kitsune must default to OFF"
+        devs = build_simulated_devices()
+        self._render_scanned_devices(devs)
+        assert len(self.selected_ids) == len(devs)
+        self._toggle_device_check(devs[0].device_id)
+        assert len(self.selected_ids) == len(devs) - 1
+        self._set_all_selection(True)
+        assert len(self.selected_ids) == len(devs)
+        self._on_ap_mode_selected(AP_OPT_STOCK)
+        assert self.cfg.flashing.ap_mode == "stock"
+        self._on_csc_mode_selected(CSC_OPT_WIPE)
+        assert self.cfg.flashing.csc_mode == "csc"
+        self._reset_ap_csc_defaults()
+        assert self.cfg.flashing.ap_mode == "root" and self.cfg.flashing.csc_mode == "home_csc"
+        self.root.update_idletasks()
+        self.root.after(300, self.on_close)
 
     def on_close(self) -> None:
         self.watch_active = False
