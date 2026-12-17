@@ -1,3 +1,5 @@
+**🇮🇩 Bahasa Indonesia** | [🇺🇸 English](README.en.md)
+
 # OneClickRoot — Mass-Root Samsung Galaxy A04 (GUI + Auto-BIT + HOME_CSC)
 
 Aplikasi Windows (**`OneClickRoot.exe`**) untuk **root massal paralel** Samsung Galaxy A04 (`SM-A045F` / `SM-A045M`) melalui USB Hub dengan deteksi otomatis **Serial Number**, **BIT**, **Status Unlock Bootloader**, **Status Root**, dan **Kitsune Mask / Magisk**.

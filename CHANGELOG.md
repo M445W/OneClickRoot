@@ -1,3 +1,5 @@
+**🇮🇩 Bahasa Indonesia** | [🇺🇸 English](CHANGELOG.en.md)
+
 # Changelog — OneClickRoot
 
 Semua perubahan utama pada aplikasi **OneClickRoot (Samsung Galaxy A04 Mass-Root + Auto-BIT + HOME_CSC)** didokumentasikan di file ini.
