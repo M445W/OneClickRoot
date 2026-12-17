@@ -44,14 +44,14 @@ cp "$ROOT_DIR/packaging/linux/oneclickroot.svg" "$STAGE_DIR/usr/share/icons/hico
 cat > "$STAGE_DIR/usr/bin/oneclickroot" <<'EOF'
 #!/usr/bin/env bash
 export PYTHONPATH="/usr/share/oneclickroot/app${PYTHONPATH:+:$PYTHONPATH}"
-exec python3 -m oneclickroot.cli "$@"
+exec /usr/bin/python3 -m oneclickroot.cli "$@"
 EOF
 chmod 0755 "$STAGE_DIR/usr/bin/oneclickroot"
 
 cat > "$STAGE_DIR/usr/bin/oneclickroot-gui" <<'EOF'
 #!/usr/bin/env bash
 export PYTHONPATH="/usr/share/oneclickroot/app${PYTHONPATH:+:$PYTHONPATH}"
-exec python3 -m oneclickroot.cli --gui "$@"
+exec /usr/bin/python3 -c 'import sys; from oneclickroot.cli import main_gui; sys.exit(main_gui())' "$@"
 EOF
 chmod 0755 "$STAGE_DIR/usr/bin/oneclickroot-gui"
 
