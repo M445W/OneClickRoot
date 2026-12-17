@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "oneclickroot"
+version = "1.7.0"
+description = "Mass-Root Automation for Samsung Galaxy A04 (GUI + Auto-BIT + HOME_CSC)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "pyserial>=3.5",
+    "rich>=13.7.0",
+    "PyYAML>=6.0.1",
+]
+
+[project.optional-dependencies]
+fast-lz4 = ["lz4>=4.3.0"]
+
+[project.scripts]
+oneclickroot = "oneclickroot.cli:main"
+oneclickroot-gui = "oneclickroot.cli:main_gui"
+
+[tool.setuptools]
+packages = ["oneclickroot", "oneclickroot.backends"]
+package-dir = { "oneclickroot" = "src" }

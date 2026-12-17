@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 import threading
 
 _REGISTRY_LOCK = threading.Lock()
@@ -36,23 +37,45 @@ def is_port_flashing(com_port: str) -> bool:
 
 
 def detect_conflicting_flasher_apps() -> list[str]:
-    """Detect running external Samsung flash tools (like Odin3) that may lock COM ports."""
-    try:
-        proc = subprocess.run(
-            ["tasklist", "/FO", "CSV", "/NH"],
-            capture_output=True,
-            text=True,
-            timeout=4,
-            check=False,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        found: set[str] = set()
-        for line in proc.stdout.splitlines():
-            low = line.lower()
-            if "odin3" in low or "samfw" in low or "kies" in low or "smartswitch" in low:
-                name = line.split(",")[0].strip('"')
-                if name:
-                    found.add(name)
-        return sorted(found)
-    except Exception:  # noqa: BLE001
-        return []
+    """Detect running external flash tools/services that may lock serial ports."""
+    if sys.platform == "win32":
+        try:
+            proc = subprocess.run(
+                ["tasklist", "/FO", "CSV", "/NH"],
+                capture_output=True,
+                text=True,
+                timeout=4,
+                check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            found: set[str] = set()
+            for line in proc.stdout.splitlines():
+                low = line.lower()
+                if "odin3" in low or "samfw" in low or "kies" in low or "smartswitch" in low:
+                    name = line.split(",")[0].strip('"')
+                    if name:
+                        found.add(name)
+            return sorted(found)
+        except Exception:  # noqa: BLE001
+            return []
+
+    if sys.platform.startswith("linux"):
+        try:
+            proc = subprocess.run(
+                ["ps", "-eo", "comm="],
+                capture_output=True,
+                text=True,
+                timeout=4,
+                check=False,
+            )
+            found = set()
+            for line in proc.stdout.splitlines():
+                proc_name = line.strip()
+                low = proc_name.lower()
+                if low in {"modemmanager", "odin4", "thor", "heimdall"}:
+                    found.add(proc_name)
+            return sorted(found)
+        except Exception:  # noqa: BLE001
+            return []
+
+    return []

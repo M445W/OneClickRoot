@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=OneClickRoot
+GenericName=Samsung Mass-Root & Flasher
+Comment=Mass-Root Automation for Samsung Galaxy A04 (Auto-BIT + HOME_CSC)
+Exec=oneclickroot-gui
+Icon=oneclickroot
+Terminal=false
+Categories=Utility;System;
+Keywords=samsung;odin;adb;root;magisk;flash;
+StartupWMClass=Tk

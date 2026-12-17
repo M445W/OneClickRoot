@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import struct
 import subprocess
+import sys
 import time
 from typing import Optional
 
@@ -229,7 +230,11 @@ class HybridDetector:
     def install_apk_adb(self, adb_serial: str, apk_path: str, timeout: int = 120) -> tuple[bool, str]:
         """Install an APK onto a specific ADB-connected device."""
         if not self.adb_bin:
-            return False, "adb.exe tidak ditemukan"
+            return False, (
+                "adb.exe tidak ditemukan"
+                if sys.platform == "win32"
+                else "adb tidak ditemukan (install android-tools / platform-tools)"
+            )
         proc = subprocess.run(
             [self.adb_bin, "-s", adb_serial, "install", "-r", apk_path],
             capture_output=True,
@@ -271,7 +276,11 @@ class HybridDetector:
     ) -> tuple[bool, str]:
         """Enable WiFi and connect to an SSID via ADB (uses `su -c` for UID 0 on Samsung Android 13+)."""
         if not self.adb_bin:
-            return False, "adb.exe tidak ditemukan"
+            return False, (
+                "adb.exe tidak ditemukan"
+                if sys.platform == "win32"
+                else "adb tidak ditemukan (install android-tools / platform-tools)"
+            )
         if not ssid.strip():
             return False, "SSID kosong"
 

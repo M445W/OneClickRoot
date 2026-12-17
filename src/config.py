@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 from dataclasses import dataclass, field
@@ -74,10 +75,12 @@ class AppConfig:
             self.root_dir / "platform-tools",
             self.root_dir.parent / "platform-tools",
         ]
+        # Never pick Windows .exe tools on POSIX systems (avoids tools/adb.exe on Linux/macOS)
+        candidates = (f"{name}.exe", name) if sys.platform == "win32" else (name,)
         for folder in search_dirs:
-            for candidate in (f"{name}.exe", name):
+            for candidate in candidates:
                 local = folder / candidate
-                if local.exists():
+                if local.is_file() and (sys.platform == "win32" or os.access(local, os.X_OK)):
                     return str(local)
         return shutil.which(name)
 
@@ -94,6 +97,13 @@ class AppConfig:
             self.root_dir / "platform-tools",
             self.root_dir.parent / "platform-tools",
         ]
+        if sys.platform != "win32":
+            search_dirs.extend(
+                [
+                    Path(sys.prefix) / "share" / "oneclickroot" / "tools",
+                    Path("/usr/share/oneclickroot/tools"),
+                ]
+            )
         # 1. Exact filename if specified
         if filename:
             for folder in search_dirs:
@@ -118,17 +128,35 @@ class AppConfig:
         return None
 
 
-def load_config(config_path: str | Path = "config.yaml") -> AppConfig:
+def _resolve_config_path(config_path: str | Path) -> Path:
     req = Path(config_path)
     if req.is_absolute():
-        path = req.resolve()
-    elif getattr(sys, "frozen", False) and str(config_path) == "config.yaml":
-        path = (get_app_dir() / req).resolve()
-    elif req.exists():
-        path = req.resolve()
-    else:
-        candidate = (get_app_dir() / req).resolve()
-        path = candidate if candidate.exists() else req.resolve()
+        return req.resolve()
+    if getattr(sys, "frozen", False) and str(config_path) == "config.yaml":
+        return (get_app_dir() / req).resolve()
+    if req.exists():
+        return req.resolve()
+    candidate = (get_app_dir() / req).resolve()
+    if candidate.exists():
+        return candidate
+    if sys.platform != "win32" and str(config_path) == "config.yaml":
+        for sys_cfg in (
+            Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "oneclickroot" / "config.yaml",
+            Path("/etc/oneclickroot/config.yaml"),
+            Path("/usr/share/oneclickroot/config.yaml"),
+        ):
+            if sys_cfg.exists():
+                return sys_cfg.resolve()
+    return req.resolve()
+
+
+def _user_data_dir() -> Path:
+    base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+    return (base / "oneclickroot").resolve()
+
+
+def load_config(config_path: str | Path = "config.yaml") -> AppConfig:
+    path = _resolve_config_path(config_path)
     root_dir = path.parent
     raw: dict[str, Any] = {}
     if path.exists():
@@ -139,13 +167,19 @@ def load_config(config_path: str | Path = "config.yaml") -> AppConfig:
     detection_raw = raw.get("detection", {})
     binaries_raw = raw.get("binaries", {})
 
+    # When installed system-wide on Linux (/etc, /usr/share), keep writable data under ~/.local/share/oneclickroot
+    data_base = root_dir
+    if sys.platform != "win32" and not os.access(root_dir, os.W_OK):
+        data_base = _user_data_dir()
+        data_base.mkdir(parents=True, exist_ok=True)
+
     cfg = AppConfig(
         root_dir=root_dir,
         backend=str(raw.get("backend", "loke_serial")),
         allowed_models=[m.upper() for m in raw.get("allowed_models", ["SM-A045F", "SM-A045M"])],
-        firmware_dir=(root_dir / raw.get("firmware_dir", "firmware")).resolve(),
-        tools_dir=(root_dir / raw.get("tools_dir", "tools")).resolve(),
-        logs_dir=(root_dir / raw.get("logs_dir", "logs")).resolve(),
+        firmware_dir=(data_base / raw.get("firmware_dir", "firmware")).resolve(),
+        tools_dir=(data_base / raw.get("tools_dir", "tools")).resolve(),
+        logs_dir=(data_base / raw.get("logs_dir", "logs")).resolve(),
         flashing=FlashingConfig(
             require_home_csc=bool(flashing_raw.get("require_home_csc", True)),
             strict_bit_match=bool(flashing_raw.get("strict_bit_match", True)),

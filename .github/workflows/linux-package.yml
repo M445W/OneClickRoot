@@ -1,0 +1,63 @@
+name: Build Linux Package
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "pyproject.toml"
+      - "packaging/linux/**"
+      - ".github/workflows/linux-package.yml"
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Linux build & runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev python3-tk python3-serial python3-yaml python3-rich adb lz4
+          python -m pip install --upgrade pip build
+
+      - name: Build Python wheel and sdist
+        run: python -m build --outdir dist
+
+      - name: Build Debian .deb package
+        run: |
+          chmod +x packaging/linux/build_deb.sh
+          ./packaging/linux/build_deb.sh
+
+      - name: Verify installed .deb package
+        run: |
+          sudo apt-get install -y ./dist/oneclickroot_*_all.deb
+          oneclickroot --help
+          oneclickroot-gui --help
+          oneclickroot check-firmware
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: oneclickroot-linux-packages
+          path: |
+            dist/*.deb
+            dist/*.whl
+            dist/*.tar.gz
+
+      - name: Attach Linux packages to GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ github.ref_name }}" dist/*.deb dist/*.whl dist/*.tar.gz --clobber

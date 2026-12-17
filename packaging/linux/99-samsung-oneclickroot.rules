@@ -1,0 +1,4 @@
+# Samsung Electronics Co., Ltd (VID 0x04e8) — ADB, Modem AT, and Odin/LOKE Download Mode
+# Prevents ModemManager from locking /dev/ttyACM* during ODIN->LOKE handshake and grants user USB/serial access.
+SUBSYSTEM=="usb", ATTR{idVendor}=="04e8", MODE="0666", GROUP="plugdev", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="04e8", MODE="0666", GROUP="dialout", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"

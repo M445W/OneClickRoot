@@ -30,6 +30,7 @@ tests/
 __pycache__/
 *.py[cod]
 *.pyo
+*.egg-info/
 .venv/
 venv/
 .pytest_cache/

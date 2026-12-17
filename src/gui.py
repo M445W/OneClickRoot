@@ -7,6 +7,8 @@ import math
 import os
 import queue
 import struct
+import subprocess
+import sys
 import threading
 import time
 import tkinter as tk
@@ -88,29 +90,55 @@ THEME_RUBY: GlassTheme = ((220, 38, 38), (185, 28, 28), (239, 68, 68), (220, 38,
 THEME_AMBER: GlassTheme = ((180, 83, 9), (146, 64, 14), (194, 98, 12), (161, 75, 10), (252, 211, 77), (146, 64, 14))
 THEME_NEUTRAL: GlassTheme = ((71, 85, 105), (51, 65, 85), (100, 116, 139), (71, 85, 105), (148, 163, 184), (51, 65, 85))
 
-# Fluent / MDL2 Vector Icon Codepoints
-ICO_SCAN = "\uE72C"
-ICO_BOLT = "\uE945"
-ICO_USB = "\uE88E"
-ICO_APK = "\uE896"
-ICO_WIFI = "\uE701"
-ICO_PHONE = "\uE8EA"
-ICO_UNLOCK = "\uE785"
-ICO_SHIELD = "\uEA18"
-ICO_PACKAGE = "\uE7B8"
-ICO_CONSOLE = "\uE756"
-ICO_FOLDER = "\uE8B7"
-ICO_CLEAR = "\uE74D"
-ICO_CHECK = "\uE73E"
-ICO_INFO = "\uE946"
-ICO_CHEVRON = "\uE70D"
-ICO_PLUS = "\uE710"
-ICO_MINUS = "\uE738"
-ICO_STOP = "\uE71A"
-ICO_RETRY = "\uE777"
-ICO_POWER = "\uE7E8"
-ICO_IDENTIFY = "\uE706"
-ICO_TOOLS = "\uE90F"
+_IS_WIN = sys.platform == "win32"
+
+# Fluent / MDL2 Vector Icon Codepoints on Windows; monochrome BMP symbols on Linux/macOS
+if _IS_WIN:
+    ICO_SCAN = "\uE72C"
+    ICO_BOLT = "\uE945"
+    ICO_USB = "\uE88E"
+    ICO_APK = "\uE896"
+    ICO_WIFI = "\uE701"
+    ICO_PHONE = "\uE8EA"
+    ICO_UNLOCK = "\uE785"
+    ICO_SHIELD = "\uEA18"
+    ICO_PACKAGE = "\uE7B8"
+    ICO_CONSOLE = "\uE756"
+    ICO_FOLDER = "\uE8B7"
+    ICO_CLEAR = "\uE74D"
+    ICO_CHECK = "\uE73E"
+    ICO_INFO = "\uE946"
+    ICO_CHEVRON = "\uE70D"
+    ICO_PLUS = "\uE710"
+    ICO_MINUS = "\uE738"
+    ICO_STOP = "\uE71A"
+    ICO_RETRY = "\uE777"
+    ICO_POWER = "\uE7E8"
+    ICO_IDENTIFY = "\uE706"
+    ICO_TOOLS = "\uE90F"
+else:
+    ICO_SCAN = "\u21BB"
+    ICO_BOLT = "\u26A1"
+    ICO_USB = "\u21C4"
+    ICO_APK = "\u2B07"
+    ICO_WIFI = "\u25C9"
+    ICO_PHONE = "\u25AF"
+    ICO_UNLOCK = "\u26BF"
+    ICO_SHIELD = "\u26E8"
+    ICO_PACKAGE = "\u25A3"
+    ICO_CONSOLE = "\u276F"
+    ICO_FOLDER = "\u25A4"
+    ICO_CLEAR = "\u2715"
+    ICO_CHECK = "\u2713"
+    ICO_INFO = "\u24D8"
+    ICO_CHEVRON = "\u25BE"
+    ICO_PLUS = "+"
+    ICO_MINUS = "\u2212"
+    ICO_STOP = "\u25A0"
+    ICO_RETRY = "\u21BA"
+    ICO_POWER = "\u23FB"
+    ICO_IDENTIFY = "\u2316"
+    ICO_TOOLS = "\u2699"
 
 AP_OPT_ROOT = "AP: Patched (Root)"
 AP_OPT_STOCK = "AP: Bawaan (Stock)"
@@ -236,6 +264,8 @@ def _make_glass_png(
 
 
 def _enable_high_dpi() -> None:
+    if not _IS_WIN:
+        return
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except Exception:  # noqa: BLE001
@@ -247,6 +277,8 @@ def _enable_high_dpi() -> None:
 
 def _apply_win11_glass_window(win: tk.Misc) -> None:
     """Apply Windows 11 light caption, rounded window corners, and subtle border tint."""
+    if not _IS_WIN:
+        return
     try:
         win.update_idletasks()
         hwnd = ctypes.windll.user32.GetParent(win.winfo_id()) or win.winfo_id()
@@ -708,7 +740,8 @@ class SidebarNav(tk.Canvas):
         self._gap = self._s(6)
         self._margin = self._s(10)
         label_w = max(self._text_font.measure(lbl) for _, _, lbl in items)
-        total_w = self._margin * 2 + self._s(16) + self._icon_font.measure("\uE700") + self._s(12) + label_w + self._s(16)
+        icon_w = max(self._icon_font.measure(ic) for _, ic, _ in items)
+        total_w = self._margin * 2 + self._s(16) + icon_w + self._s(12) + label_w + self._s(16)
         total_h = len(items) * (self._item_h + self._gap) + self._margin
         super().__init__(parent, width=total_w, height=total_h, bg=outer_bg, highlightthickness=0, bd=0, cursor="hand2")
         self._pw = total_w
@@ -1282,9 +1315,20 @@ class OneClickRootGUI:
         self._brand_photo: Optional[tk.PhotoImage] = None
 
         self.dpi_scale = max(1.0, float(self.root.winfo_fpixels("1i")) / 96.0)
-        self.icon_family = _pick_font_family(("Segoe Fluent Icons", "Segoe MDL2 Assets"), "Segoe UI Symbol")
-        self.display_family = _pick_font_family(("Segoe UI Variable Display", "Segoe UI"), "Segoe UI")
-        self.text_family = _pick_font_family(("Segoe UI Variable Text", "Segoe UI"), "Segoe UI")
+        if _IS_WIN:
+            self.icon_family = _pick_font_family(("Segoe Fluent Icons", "Segoe MDL2 Assets"), "Segoe UI Symbol")
+            self.display_family = _pick_font_family(("Segoe UI Variable Display", "Segoe UI"), "Segoe UI")
+            self.text_family = _pick_font_family(("Segoe UI Variable Text", "Segoe UI"), "Segoe UI")
+        else:
+            self.icon_family = _pick_font_family(("DejaVu Sans", "Noto Sans", "Liberation Sans"), "TkDefaultFont")
+            self.display_family = _pick_font_family(
+                ("Noto Sans", "Ubuntu", "DejaVu Sans", "Liberation Sans", "SF Pro Display"),
+                "TkDefaultFont",
+            )
+            self.text_family = _pick_font_family(
+                ("Noto Sans", "Ubuntu", "DejaVu Sans", "Liberation Sans", "SF Pro Text"),
+                "TkDefaultFont",
+            )
 
         self._configure_window()
         self._configure_styles()
@@ -2606,13 +2650,21 @@ class OneClickRootGUI:
             self._render_scanned_devices(self.devices, reset_selection=False)
         self._log("Repository firmware berhasil di-reload.")
 
+    @staticmethod
+    def _open_folder(path: Path) -> None:
+        path.mkdir(parents=True, exist_ok=True)
+        if _IS_WIN:
+            os.startfile(str(path))  # type: ignore[attr-defined]
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(path)])
+        else:
+            subprocess.Popen(["xdg-open", str(path)])
+
     def on_open_firmware_dir(self) -> None:
-        self.cfg.firmware_dir.mkdir(parents=True, exist_ok=True)
-        os.startfile(str(self.cfg.firmware_dir))  # type: ignore[attr-defined]
+        self._open_folder(self.cfg.firmware_dir)
 
     def on_open_logs_dir(self) -> None:
-        self.cfg.logs_dir.mkdir(parents=True, exist_ok=True)
-        os.startfile(str(self.cfg.logs_dir))  # type: ignore[attr-defined]
+        self._open_folder(self.cfg.logs_dir)
 
     def on_check_conflicts_clicked(self) -> None:
         conflicts = detect_conflicting_flasher_apps()
@@ -2621,7 +2673,11 @@ class OneClickRootGUI:
             self._log(f"WARNING: {msg}")
             messagebox.showwarning("Bentrok Port Terdeteksi", msg)
         else:
-            msg = "Aman — tidak ada aplikasi Odin3 / SamFw / SmartSwitch / Kies yang mengunci COM port."
+            msg = (
+                "Aman — tidak ada aplikasi Odin3 / SamFw / SmartSwitch / Kies yang mengunci COM port."
+                if _IS_WIN
+                else "Aman — tidak ada proses pengunci port (ModemManager / odin4 / thor / heimdall) yang aktif."
+            )
             self._log(msg)
             messagebox.showinfo("Cek Bentrok Port", msg)
 
