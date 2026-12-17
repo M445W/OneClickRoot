@@ -128,6 +128,11 @@ class AppConfig:
         return None
 
 
+def _xdg_config_dir() -> Path:
+    base = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
+    return (base / "oneclickroot").resolve()
+
+
 def _resolve_config_path(config_path: str | Path) -> Path:
     req = Path(config_path)
     if req.is_absolute():
@@ -141,7 +146,7 @@ def _resolve_config_path(config_path: str | Path) -> Path:
         return candidate
     if sys.platform != "win32" and str(config_path) == "config.yaml":
         for sys_cfg in (
-            Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "oneclickroot" / "config.yaml",
+            _xdg_config_dir() / "config.yaml",
             Path("/etc/oneclickroot/config.yaml"),
             Path("/usr/share/oneclickroot/config.yaml"),
         ):
@@ -151,7 +156,7 @@ def _resolve_config_path(config_path: str | Path) -> Path:
 
 
 def _user_data_dir() -> Path:
-    base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+    base = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
     return (base / "oneclickroot").resolve()
 
 
@@ -167,11 +172,14 @@ def load_config(config_path: str | Path = "config.yaml") -> AppConfig:
     detection_raw = raw.get("detection", {})
     binaries_raw = raw.get("binaries", {})
 
-    # When installed system-wide on Linux (/etc, /usr/share), keep writable data under ~/.local/share/oneclickroot
+    # Keep writable data under ~/.local/share/oneclickroot for system/XDG/pip installs on Linux
     data_base = root_dir
-    if sys.platform != "win32" and not os.access(root_dir, os.W_OK):
-        data_base = _user_data_dir()
-        data_base.mkdir(parents=True, exist_ok=True)
+    if sys.platform != "win32":
+        sys_roots = (Path("/etc").resolve(), Path("/usr").resolve(), _xdg_config_dir())
+        is_sys_or_xdg = any(root_dir == r or r in root_dir.parents for r in sys_roots)
+        if not path.exists() or is_sys_or_xdg or not os.access(root_dir, os.W_OK):
+            data_base = _user_data_dir()
+            data_base.mkdir(parents=True, exist_ok=True)
 
     cfg = AppConfig(
         root_dir=root_dir,

@@ -2,7 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-VERSION="${1:-$(python3 -c 'import tomllib, pathlib; print(tomllib.loads(pathlib.Path("'"$ROOT_DIR"'/pyproject.toml").read_text())["project"]["version"])')}"
+VERSION="${1:-$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' "$ROOT_DIR/pyproject.toml" | head -n1)}"
+[[ -n "$VERSION" ]] || { echo "Error: version not found in pyproject.toml" >&2; exit 1; }
 ARCH="all"
 PKG_NAME="oneclickroot"
 STAGE_DIR="$ROOT_DIR/build/deb/${PKG_NAME}_${VERSION}_${ARCH}"
@@ -44,14 +45,14 @@ cp "$ROOT_DIR/packaging/linux/oneclickroot.svg" "$STAGE_DIR/usr/share/icons/hico
 cat > "$STAGE_DIR/usr/bin/oneclickroot" <<'EOF'
 #!/usr/bin/env bash
 export PYTHONPATH="/usr/share/oneclickroot/app${PYTHONPATH:+:$PYTHONPATH}"
-exec /usr/bin/python3 -m oneclickroot.cli "$@"
+exec /usr/bin/python3 -B -m oneclickroot.cli "$@"
 EOF
 chmod 0755 "$STAGE_DIR/usr/bin/oneclickroot"
 
 cat > "$STAGE_DIR/usr/bin/oneclickroot-gui" <<'EOF'
 #!/usr/bin/env bash
 export PYTHONPATH="/usr/share/oneclickroot/app${PYTHONPATH:+:$PYTHONPATH}"
-exec /usr/bin/python3 -c 'import sys; from oneclickroot.cli import main_gui; sys.exit(main_gui())' "$@"
+exec /usr/bin/python3 -B -c 'import sys; from oneclickroot.cli import main_gui; sys.exit(main_gui())' "$@"
 EOF
 chmod 0755 "$STAGE_DIR/usr/bin/oneclickroot-gui"
 
