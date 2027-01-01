@@ -28,7 +28,7 @@ jobs:
       - name: Install Linux build & runtime dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y dpkg-dev python3-tk python3-serial python3-yaml python3-rich adb lz4
+          sudo apt-get install -y dpkg-dev python3-tk python3-serial python3-yaml python3-rich adb fastboot lz4
           python -m pip install --upgrade pip build
 
       - name: Build Python wheel and sdist

@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
 Name=OneClickRoot
-GenericName=Samsung Mass-Root & Flasher
-Comment=Mass-Root Automation for Samsung Galaxy A04 (Auto-BIT + HOME_CSC)
+GenericName=Multi-Brand Mass-Root & Flasher
+Comment=Mass-Root Automation for Samsung Galaxy A04 & Xiaomi Redmi 12C (Auto-BIT + HOME_CSC + MTK BROM + Fastboot)
 Exec=oneclickroot-gui
 Icon=oneclickroot
 Terminal=false
 Categories=Utility;System;
-Keywords=samsung;odin;adb;root;magisk;flash;
+Keywords=samsung;xiaomi;redmi;odin;mtk;fastboot;adb;root;magisk;flash;
 StartupWMClass=Tk

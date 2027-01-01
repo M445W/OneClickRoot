@@ -63,12 +63,12 @@ Section: utils
 Priority: optional
 Architecture: ${ARCH}
 Maintainer: M445W <https://github.com/M445W/OneClickRoot>
-Depends: python3 (>= 3.10), python3-tk, python3-serial, python3-yaml, python3-rich, adb
+Depends: python3 (>= 3.10), python3-tk, python3-serial, python3-yaml, python3-rich, adb, fastboot
 Recommends: lz4, python3-lz4
-Description: Mass-Root Automation for Samsung Galaxy A04 (GUI + Auto-BIT + HOME_CSC)
- Parallel Samsung Galaxy A04 mass-root and Odin/LOKE flashing tool
- with hybrid ADB/Modem/Download Mode detection, Auto-BIT matching,
- and HOME_CSC data-preservation guards.
+Description: Multi-Brand Mass-Root Automation for Samsung Galaxy A04 & Xiaomi Redmi 12C
+ Parallel Samsung Galaxy A04 and Xiaomi Redmi 12C (earth) mass-root and
+ flashing tool with hybrid ADB/Modem/Download/Fastboot/MTK BROM detection,
+ Auto-BIT matching, and HOME_CSC data-preservation guards.
 EOF
 
 cat > "$STAGE_DIR/DEBIAN/conffiles" <<'EOF'
@@ -80,7 +80,9 @@ cat > "$STAGE_DIR/DEBIAN/postinst" <<'EOF'
 set -e
 if command -v udevadm >/dev/null 2>&1; then
   udevadm control --reload-rules >/dev/null 2>&1 || true
-  udevadm trigger --attr-match=idVendor=04e8 >/dev/null 2>&1 || true
+  for vid in 04e8 0e8d 2717 18d1; do
+    udevadm trigger --attr-match=idVendor="$vid" >/dev/null 2>&1 || true
+  done
 fi
 if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database -q /usr/share/applications || true

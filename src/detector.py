@@ -7,6 +7,7 @@ import struct
 import subprocess
 import sys
 import time
+from pathlib import Path
 from typing import Optional
 
 import serial
@@ -29,6 +30,40 @@ MTK_PRELOADER_PID = 0x2000
 
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def _has_linux_udev_rules(
+    vid: str,
+    search_dirs: tuple[Path, ...] = (
+        Path("/etc/udev/rules.d"),
+        Path("/lib/udev/rules.d"),
+        Path("/usr/lib/udev/rules.d"),
+    ),
+) -> bool:
+    """Return True if a udev rules file matching the given USB vendor ID exists on Linux."""
+    vid_low = vid.strip().lower()
+    for folder in search_dirs:
+        try:
+            if not folder.is_dir():
+                continue
+            named = folder / "99-samsung-oneclickroot.rules"
+            if named.is_file():
+                try:
+                    if vid_low in named.read_text(encoding="utf-8", errors="ignore").lower():
+                        return True
+                except OSError:
+                    pass
+            for entry in folder.iterdir():
+                if not (entry.is_file() and entry.suffix == ".rules" and entry.name != "99-samsung-oneclickroot.rules"):
+                    continue
+                try:
+                    if vid_low in entry.read_text(encoding="utf-8", errors="ignore").lower():
+                        return True
+                except OSError:
+                    continue
+        except OSError:
+            continue
+    return False
 
 
 class HybridDetector:
@@ -564,6 +599,9 @@ class HybridDetector:
                 mtk_driver_ok = any(k in drv_txt for k in ("mediatek", "mtk", "vcom", "preloader"))
             except (OSError, subprocess.SubprocessError):
                 mtk_driver_ok = False
+        else:
+            usbdk_ok = True
+            mtk_driver_ok = _has_linux_udev_rules("0e8d")
 
         adb_path = self.config.resolve_binary("adb")
         fastboot_path = self.config.resolve_binary("fastboot")
@@ -600,6 +638,8 @@ class HybridDetector:
                 samsung_driver_ok = any(k in drv_txt for k in ("ssud", "samsung electronics", "samsung mobile"))
             except (OSError, subprocess.SubprocessError):
                 samsung_driver_ok = False
+        else:
+            samsung_driver_ok = _has_linux_udev_rules("04e8")
 
         adb_path = self.config.resolve_binary("adb")
         lz4_path = self.config.resolve_binary("lz4")

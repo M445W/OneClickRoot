@@ -3590,10 +3590,17 @@ class OneClickRootGUI:
             fg=FG_PRIMARY,
             font=(self.text_family, 11, "bold"),
         ).pack(anchor="w")
+        is_win = sys.platform == "win32"
+        samsung_subtitle = (
+            "Pastikan Samsung Android USB Driver terinstall agar HP terdeteksi di\n"
+            "mode ADB, Modem, dan Download Mode (Odin/LOKE)."
+            if is_win
+            else "Pastikan aturan udev (99-samsung-oneclickroot.rules) terpasang dan user\n"
+            "terdaftar di grup dialout agar HP terdeteksi tanpa sudo."
+        )
         tk.Label(
             wrap,
-            text="Pastikan Samsung Android USB Driver terinstall agar HP terdeteksi di\n"
-            "mode ADB, Modem, dan Download Mode (Odin/LOKE).",
+            text=samsung_subtitle,
             bg=BG_GLASS_BODY,
             fg=FG_MUTED,
             font=(self.text_family, 9),
@@ -3607,6 +3614,10 @@ class OneClickRootGUI:
             try:
                 if sys.platform == "win32":
                     os.startfile(str(self.cfg.tools_dir))  # type: ignore[attr-defined]
+                elif sys.platform == "darwin":
+                    subprocess.Popen(["open", str(self.cfg.tools_dir)])
+                else:
+                    subprocess.Popen(["xdg-open", str(self.cfg.tools_dir)])
             except OSError as exc:
                 messagebox.showerror("Gagal Membuka Folder", str(exc), parent=dlg)
 
@@ -3616,11 +3627,18 @@ class OneClickRootGUI:
             for child in rows_host.winfo_children():
                 child.destroy()
             samsung_exe = env.get("samsung_usb_exe")
-            items = [
-                ("Samsung Android USB Driver", bool(env.get("samsung_driver_ok")), samsung_exe, True),
-                ("adb.exe (tools/ atau PATH)", bool(env.get("adb_path")), None, False),
-                ("lz4.exe (Quick Root)", bool(env.get("lz4_path")), None, False),
-            ]
+            if is_win:
+                items = [
+                    ("Samsung Android USB Driver", bool(env.get("samsung_driver_ok")), samsung_exe, True),
+                    ("adb.exe (tools/ atau PATH)", bool(env.get("adb_path")), None, False),
+                    ("lz4.exe (Quick Root)", bool(env.get("lz4_path")), None, False),
+                ]
+            else:
+                items = [
+                    ("Aturan udev Samsung (04e8)", bool(env.get("samsung_driver_ok")), None, False),
+                    ("adb (tools/ atau PATH)", bool(env.get("adb_path")), None, False),
+                    ("lz4 (Quick Root)", bool(env.get("lz4_path")), None, False),
+                ]
             for label_txt, ok_flag, inst_path, is_driver in items:
                 row = tk.Frame(rows_host, bg=BG_GLASS_BODY, pady=4)
                 row.pack(fill="x")
@@ -3726,10 +3744,17 @@ class OneClickRootGUI:
             fg=FG_PRIMARY,
             font=(self.text_family, 11, "bold"),
         ).pack(anchor="w")
+        is_win = sys.platform == "win32"
+        mtk_subtitle = (
+            "Install driver dari folder tools/ atau unduh langsung jika belum tersedia.\n"
+            "(Perangkat Samsung tidak terpengaruh dan tidak memerlukan driver ini.)"
+            if is_win
+            else "Linux memakai kernel USB + aturan udev (tidak perlu UsbDk/MTK .exe).\n"
+            "Pastikan 99-samsung-oneclickroot.rules terpasang dan fastboot tersedia."
+        )
         tk.Label(
             wrap,
-            text="Install driver dari folder tools/ atau unduh langsung jika belum tersedia.\n"
-            "(Perangkat Samsung tidak terpengaruh dan tidak memerlukan driver ini.)",
+            text=mtk_subtitle,
             bg=BG_GLASS_BODY,
             fg=FG_MUTED,
             font=(self.text_family, 9),
@@ -3743,6 +3768,10 @@ class OneClickRootGUI:
             try:
                 if sys.platform == "win32":
                     os.startfile(str(self.cfg.tools_dir))  # type: ignore[attr-defined]
+                elif sys.platform == "darwin":
+                    subprocess.Popen(["open", str(self.cfg.tools_dir)])
+                else:
+                    subprocess.Popen(["xdg-open", str(self.cfg.tools_dir)])
             except OSError as exc:
                 messagebox.showerror("Gagal Membuka Folder", str(exc), parent=dlg)
 
@@ -3753,26 +3782,33 @@ class OneClickRootGUI:
                 child.destroy()
             usbdk_msi = env.get("usbdk_msi")
             mtk_exe = env.get("mtk_usb_exe")
-            items = [
-                (
-                    "UsbDk Driver (UsbDk_1.0.22_x64.msi)",
-                    bool(env.get("usbdk_ok")),
-                    usbdk_msi,
-                    True,
-                    USBDK_DOWNLOAD_URL,
-                    "UsbDk_1.0.22_x64.msi",
-                ),
-                (
-                    "MTK USB Driver (MTK_USB_All_v1.0.8.exe)",
-                    bool(env.get("mtk_driver_ok")),
-                    mtk_exe,
-                    False,
-                    MTK_USB_DOWNLOAD_URL,
-                    "MTK_USB_All_v1.0.8.exe",
-                ),
-                ("fastboot.exe (tools/ atau PATH)", bool(env.get("fastboot_path")), None, False, None, None),
-                ("mtkclient (mtk.py + venv)", bool(env.get("mtk_script")), None, False, None, None),
-            ]
+            if is_win:
+                items = [
+                    (
+                        "UsbDk Driver (UsbDk_1.0.22_x64.msi)",
+                        bool(env.get("usbdk_ok")),
+                        usbdk_msi,
+                        True,
+                        USBDK_DOWNLOAD_URL,
+                        "UsbDk_1.0.22_x64.msi",
+                    ),
+                    (
+                        "MTK USB Driver (MTK_USB_All_v1.0.8.exe)",
+                        bool(env.get("mtk_driver_ok")),
+                        mtk_exe,
+                        False,
+                        MTK_USB_DOWNLOAD_URL,
+                        "MTK_USB_All_v1.0.8.exe",
+                    ),
+                    ("fastboot.exe (tools/ atau PATH)", bool(env.get("fastboot_path")), None, False, None, None),
+                    ("mtkclient (mtk.py + venv)", bool(env.get("mtk_script")), None, False, None, None),
+                ]
+            else:
+                items = [
+                    ("Aturan udev MTK/Xiaomi (0e8d/2717/18d1)", bool(env.get("mtk_driver_ok")), None, False, None, None),
+                    ("fastboot (tools/ atau PATH)", bool(env.get("fastboot_path")), None, False, None, None),
+                    ("mtkclient (mtk.py + venv)", bool(env.get("mtk_script")), None, False, None, None),
+                ]
             for label_txt, ok_flag, inst_path, is_msi, dl_url, dl_name in items:
                 row = tk.Frame(rows_host, bg=BG_GLASS_BODY, pady=4)
                 row.pack(fill="x")
