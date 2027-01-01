@@ -27,6 +27,7 @@ from .firmware_manager import FirmwareManager
 from .models import (
     TERMINAL_JOB_STATUSES,
     BootloaderStatus,
+    DeviceBrand,
     DeviceInfo,
     DeviceMode,
     FlashJob,
@@ -1723,6 +1724,7 @@ class OneClickRootGUI:
         self._tools_menu.add_command(label="  Pilih File Custom CSC (.tar/.tar.md5)...  ", command=self._prompt_custom_csc)
         self._tools_menu.add_command(label="  Reset AP & CSC ke Default (Root + HOME_CSC)  ", command=self._reset_ap_csc_defaults)
         self._tools_menu.add_separator()
+        self._tools_menu.add_command(label="  Cek & Install Driver MTK / UsbDk (Redmi 12C)  ", command=self.on_check_mtk_drivers_clicked)
         self._tools_menu.add_command(label="  Cek Bentrok Port (Odin3 / SmartSwitch)  ", command=self.on_check_conflicts_clicked)
         self._tools_menu.add_command(label="  Pilih Semua Device (☑)  ", command=lambda: self._set_all_selection(True))
         self._tools_menu.add_command(label="  Hapus Semua Pilihan (☐)  ", command=lambda: self._set_all_selection(False))
@@ -1802,7 +1804,26 @@ class OneClickRootGUI:
             scale_fn=self._s,
             text_family=self.text_family,
         )
-        self.auto_kitsune_switch.pack(side="left")
+        self.auto_kitsune_switch.pack(side="left", padx=(0, self._s(10)))
+
+        apk_choices = ["Magisk: Auto (Brand)", *[f"Magisk: {p.name}" for p in self.cfg.list_available_apks()]]
+        cur_choice = (self.cfg.flashing.magisk_apk_choice or "auto").strip()
+        init_magisk = (
+            f"Magisk: {cur_choice}"
+            if cur_choice.lower() != "auto" and f"Magisk: {cur_choice}" in apk_choices
+            else apk_choices[0]
+        )
+        self.magisk_apk_var = tk.StringVar(value=init_magisk)
+        self.magisk_pill = GlassDropdown(
+            row2,
+            variable=self.magisk_apk_var,
+            values=apk_choices,
+            scale_fn=self._s,
+            icon_family=self.icon_family,
+            text_family=self.text_family,
+            on_select=self._on_magisk_apk_selected,
+        )
+        self.magisk_pill.pack(side="left")
 
         # Right side controls
         cfg_right = tk.Frame(row2, bg=BG_GLASS_BODY)
@@ -2206,6 +2227,30 @@ class OneClickRootGUI:
             csc_lbl = "HOME_CSC"
         return f"{ap_lbl} • {csc_lbl}"
 
+    @staticmethod
+    def _format_mode_text(dev: DeviceInfo) -> str:
+        if dev.mode == DeviceMode.FASTBOOT_MODE:
+            return "Fastboot"
+        if dev.mode == DeviceMode.MTK_BROM_PRELOADER:
+            return "MTK BROM"
+        return dev.mode.value
+
+    @staticmethod
+    def _apk_display_label(apk_path: str) -> str:
+        stem = Path(apk_path).stem
+        if "kitsune" in stem.lower():
+            return "Kitsune Mask"
+        return stem
+
+    def _on_magisk_apk_selected(self, choice: str) -> None:
+        raw = choice.removeprefix("Magisk: ").strip()
+        if raw.lower().startswith("auto"):
+            self.cfg.flashing.magisk_apk_choice = "auto"
+            self._log("Magisk APK -> Auto (Samsung: Kitsune Mask, Redmi 12C: Magisk v31.1)")
+        else:
+            self.cfg.flashing.magisk_apk_choice = raw
+            self._log(f"Magisk APK dipilih manual: {raw}")
+
     def _refresh_firmware_tab(self) -> None:
         for item in self.fw_tree.get_children():
             self.fw_tree.delete(item)
@@ -2229,10 +2274,30 @@ class OneClickRootGUI:
                 tags=(stripe,),
             )
 
+        earth_list = self.fw_mgr.list_earth_firmware()
+        for idx, efw in enumerate(earth_list):
+            stripe = "even" if (len(available) + idx) % 2 == 0 else "odd"
+            self.fw_tree.insert(
+                "",
+                "end",
+                values=(
+                    efw.model,
+                    efw.os_incremental,
+                    efw.lk_patched_path.name if efw.lk_patched_path else "-",
+                    efw.boot_magisk_path.name if efw.boot_magisk_path else "-",
+                    efw.stock_boot_path.name if efw.stock_boot_path else "-",
+                    efw.preloader_path.name if efw.preloader_path else "-",
+                    efw.vbmeta_disabled_path.name if efw.vbmeta_disabled_path else "-",
+                    efw.stock_vbmeta_path.name if efw.stock_vbmeta_path else "-",
+                ),
+                tags=(stripe,),
+            )
+
         mode_summary = self._format_fw_mode_summary()
+        total_n = len(available) + len(earth_list)
         val_txt = (
-            f"{len(available)} BIT Ready"
-            if available
+            f"{total_n} FW Ready"
+            if total_n
             else ("Custom AP" if self.cfg.flashing.ap_mode == "custom" and self.cfg.flashing.custom_ap_path else "0 BIT Ready")
         )
         self.card_fw.set_values(val_txt, mode_summary)
@@ -2298,6 +2363,48 @@ class OneClickRootGUI:
 
         for idx, dev in enumerate(devices):
             stripe = "even" if idx % 2 == 0 else "odd"
+            if dev.brand == DeviceBrand.XIAOMI_MTK:
+                efw = self.fw_mgr.match_earth_firmware(dev.os_incremental)
+                if efw and efw.has_fast_root_set:
+                    fw_str = f"CACHE ({efw.os_incremental[:10]})"
+                    status_str = "READY"
+                    tag = "unlocked" if dev.bootloader_status == BootloaderStatus.UNLOCKED else "unknown"
+                    msg = (
+                        f"Fast Root ({efw.os_incremental})"
+                        if dev.bootloader_status == BootloaderStatus.UNLOCKED
+                        else "BL LOCKED -> Bypass LK (BROM) + Fast Root"
+                    )
+                else:
+                    fw_str = "AUTO-DUMP"
+                    status_str = "READY"
+                    tag = "unknown"
+                    msg = f"Auto-Dump + Bypass LK + Patch Magisk (Slot _{dev.active_slot})"
+                chk = "☑" if dev.device_id in self.selected_ids else "☐"
+                self.dev_tree.insert(
+                    "",
+                    "end",
+                    iid=dev.device_id,
+                    values=(
+                        chk,
+                        dev.display_port,
+                        dev.display_serial,
+                        self._format_mode_text(dev),
+                        dev.model or "REDMI-12C-EARTH",
+                        dev.os_incremental or "earth",
+                        dev.os_incremental or f"Slot _{dev.active_slot}",
+                        self._format_bl_text(dev),
+                        self._format_root_text(dev),
+                        self._format_app_text(dev),
+                        f"_{dev.active_slot}",
+                        fw_str,
+                        status_str,
+                        "0.0%",
+                        msg,
+                    ),
+                    tags=(stripe, tag),
+                )
+                continue
+
             fw, reason = self.fw_mgr.match_firmware(dev.model, dev.bit_num)
             if fw:
                 fw_tag = "Stock" if fw.is_stock_ap else "Root"
@@ -2737,6 +2844,169 @@ class OneClickRootGUI:
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def on_check_mtk_drivers_clicked(self) -> None:
+        self._show_mtk_driver_preflight_dialog(require_confirm=False)
+
+    def _show_mtk_driver_preflight_dialog(self, *, require_confirm: bool = False) -> bool:
+        """Show MTK/UsbDk driver checklist and 1-click installers from tools/."""
+        result = {"proceed": False}
+        dlg = tk.Toplevel(self.root)
+        dlg.title("Pre-Flight Driver Redmi 12C (MTK / UsbDk)")
+        dlg.configure(bg=BG_GLASS_BODY)
+        dlg.transient(self.root)
+        dlg.resizable(False, False)
+
+        wrap = tk.Frame(dlg, bg=BG_GLASS_BODY, padx=20, pady=16)
+        wrap.pack(fill="both", expand=True)
+
+        tk.Label(
+            wrap,
+            text="Peringatan Driver & Tools Redmi 12C (MediaTek MT6768)",
+            bg=BG_GLASS_BODY,
+            fg=FG_PRIMARY,
+            font=(self.text_family, 11, "bold"),
+        ).pack(anchor="w")
+        tk.Label(
+            wrap,
+            text="Install driver dari folder tools/ sebelum proses bypass UBL / BROM.\n"
+            "(Perangkat Samsung tidak terpengaruh dan tidak memerlukan driver ini.)",
+            bg=BG_GLASS_BODY,
+            fg=FG_MUTED,
+            font=(self.text_family, 9),
+            justify="left",
+        ).pack(anchor="w", pady=(4, 12))
+
+        rows_host = tk.Frame(wrap, bg=BG_GLASS_BODY)
+        rows_host.pack(fill="x")
+
+        def _launch_installer(path: Optional[Path], *, is_msi: bool = False) -> None:
+            if not path or not path.is_file():
+                messagebox.showerror("File Tidak Ditemukan", f"Installer tidak ditemukan di {self.cfg.tools_dir}", parent=dlg)
+                return
+            try:
+                if is_msi and sys.platform == "win32":
+                    subprocess.Popen(["msiexec", "/i", str(path)], creationflags=0)
+                elif sys.platform == "win32":
+                    os.startfile(str(path))  # type: ignore[attr-defined]
+                else:
+                    subprocess.Popen([str(path)])
+            except OSError as exc:
+                messagebox.showerror("Gagal Membuka Installer", str(exc), parent=dlg)
+
+        def _open_tools_dir() -> None:
+            try:
+                if sys.platform == "win32":
+                    os.startfile(str(self.cfg.tools_dir))  # type: ignore[attr-defined]
+            except OSError as exc:
+                messagebox.showerror("Gagal Membuka Folder", str(exc), parent=dlg)
+
+        def _populate_rows(env: dict[str, object]) -> None:
+            if not dlg.winfo_exists():
+                return
+            for child in rows_host.winfo_children():
+                child.destroy()
+            usbdk_msi = env.get("usbdk_msi")
+            mtk_exe = env.get("mtk_usb_exe")
+            items = [
+                ("UsbDk Driver (UsbDk_1.0.22_x64.msi)", bool(env.get("usbdk_ok")), usbdk_msi, True),
+                ("MTK USB Driver (MTK_USB_All_v1.0.8.exe)", bool(env.get("mtk_driver_ok")), mtk_exe, False),
+                ("fastboot.exe (tools/ atau PATH)", bool(env.get("fastboot_path")), None, False),
+                ("mtkclient (mtk.py + venv)", bool(env.get("mtk_script")), None, False),
+            ]
+            for label_txt, ok_flag, inst_path, is_msi in items:
+                row = tk.Frame(rows_host, bg=BG_GLASS_BODY, pady=4)
+                row.pack(fill="x")
+                badge = "OK" if ok_flag else "BELUM"
+                badge_fg = "#047857" if ok_flag else "#b91c1c"
+                tk.Label(
+                    row,
+                    text=f"[{badge}]",
+                    bg=BG_GLASS_BODY,
+                    fg=badge_fg,
+                    font=(self.text_family, 9, "bold"),
+                    width=8,
+                    anchor="w",
+                ).pack(side="left")
+                tk.Label(
+                    row,
+                    text=label_txt,
+                    bg=BG_GLASS_BODY,
+                    fg=FG_PRIMARY,
+                    font=(self.text_family, 9),
+                    anchor="w",
+                ).pack(side="left", padx=(4, 12), fill="x", expand=True)
+                if isinstance(inst_path, Path) and inst_path.is_file():
+                    tk.Button(
+                        row,
+                        text="Install" if not ok_flag else "Re-Install",
+                        command=lambda p=inst_path, m=is_msi: _launch_installer(p, is_msi=m),
+                        font=(self.text_family, 8),
+                        padx=8,
+                        pady=2,
+                    ).pack(side="right")
+
+        def _render_checks() -> None:
+            for child in rows_host.winfo_children():
+                child.destroy()
+            tk.Label(
+                rows_host,
+                text="Memeriksa driver & tools...",
+                bg=BG_GLASS_BODY,
+                fg=FG_MUTED,
+                font=(self.text_family, 9),
+            ).pack(anchor="w", pady=6)
+
+            def _worker() -> None:
+                env = self.detector.check_mtk_environment()
+                try:
+                    if dlg.winfo_exists():
+                        dlg.after(0, lambda env=env: _populate_rows(env))
+                except (tk.TclError, RuntimeError):
+                    pass
+
+            threading.Thread(target=_worker, daemon=True).start()
+
+        _render_checks()
+
+        btn_row = tk.Frame(wrap, bg=BG_GLASS_BODY, pady=12)
+        btn_row.pack(fill="x")
+        tk.Button(btn_row, text="Buka Folder tools/", command=_open_tools_dir, font=(self.text_family, 9), padx=10, pady=4).pack(
+            side="left", padx=(0, 6)
+        )
+        tk.Button(btn_row, text="Cek Ulang", command=_render_checks, font=(self.text_family, 9), padx=10, pady=4).pack(
+            side="left"
+        )
+
+        if require_confirm:
+            def _proceed() -> None:
+                result["proceed"] = True
+                dlg.destroy()
+
+            tk.Button(btn_row, text="Batal", command=dlg.destroy, font=(self.text_family, 9), padx=10, pady=4).pack(
+                side="right", padx=(6, 0)
+            )
+            tk.Button(
+                btn_row,
+                text="Lanjut Eksekusi",
+                command=_proceed,
+                bg="#2563eb",
+                fg="white",
+                font=(self.text_family, 9, "bold"),
+                padx=12,
+                pady=4,
+            ).pack(side="right")
+        else:
+            tk.Button(btn_row, text="Tutup", command=dlg.destroy, font=(self.text_family, 9), padx=12, pady=4).pack(
+                side="right"
+            )
+
+        dlg.update_idletasks()
+        dlg.lift()
+        dlg.focus_set()
+        dlg.grab_set()
+        self.root.wait_window(dlg)
+        return result["proceed"]
+
     def on_install_kitsune_clicked(self) -> None:
         if self.is_scanning or self.is_flashing:
             return
@@ -2745,14 +3015,6 @@ class OneClickRootGUI:
     def _trigger_kitsune_on(self, pool_devs: list[DeviceInfo]) -> None:
         if self.is_scanning or self.is_flashing:
             return
-        apk_path = self.cfg.resolve_apk()
-        if not apk_path:
-            messagebox.showerror(
-                "APK Tidak Ditemukan",
-                "Tidak ada file APK Magisk/Kitsune (*.apk) di folder tools/.",
-            )
-            return
-
         targets = [d for d in pool_devs if d.mode == DeviceMode.ADB_NORMAL and d.adb_serial]
         if not targets:
             messagebox.showinfo(
@@ -2761,7 +3023,14 @@ class OneClickRootGUI:
             )
             return
 
-        self._install_apk_for_devices(targets, apk_path, is_kitsune=True)
+        if not self.cfg.list_available_apks() and not self.cfg.resolve_apk():
+            messagebox.showerror(
+                "APK Tidak Ditemukan",
+                "Tidak ada file APK Magisk/Kitsune (*.apk) di folder tools/.",
+            )
+            return
+
+        self._install_apk_for_devices(targets, apk_path="", is_kitsune=True)
 
     def on_install_custom_apk_clicked(self) -> None:
         if self.is_scanning or self.is_flashing:
@@ -2789,7 +3058,21 @@ class OneClickRootGUI:
         self._install_apk_for_devices(targets, apk_file, is_kitsune=("kitsune" in Path(apk_file).name.lower() or "magisk" in Path(apk_file).name.lower()))
 
     def _install_apk_for_devices(self, targets: list[DeviceInfo], apk_path: str, *, is_kitsune: bool = False) -> None:
-        apk_name = Path(apk_path).name
+        if apk_path:
+            apk_name = Path(apk_path).name
+            per_dev_apk = {d.device_id: apk_path for d in targets}
+        else:
+            per_dev_apk = {}
+            for d in targets:
+                resolved = self.cfg.resolve_apk(brand=d.brand.value)
+                if resolved:
+                    per_dev_apk[d.device_id] = resolved
+            if not per_dev_apk:
+                messagebox.showerror("APK Tidak Ditemukan", "Tidak ada APK Magisk/Kitsune di folder tools/.")
+                return
+            unique_names = sorted({Path(p).name for p in per_dev_apk.values()})
+            apk_name = unique_names[0] if len(unique_names) == 1 else f"Auto ({', '.join(unique_names)})"
+
         self._set_status("INSTALLING APK", "#7e22ce")
         self.btn_tools.configure(state="disabled")
         self._log(f"Menginstall {apk_name} ke {len(targets)} HP via ADB...")
@@ -2797,15 +3080,21 @@ class OneClickRootGUI:
         def worker() -> None:
             ok_n = 0
             with ThreadPoolExecutor(max_workers=min(len(targets), max(1, int(self.workers_var.get())))) as pool:
-                futs = {pool.submit(self.detector.install_apk_adb, dev.adb_serial or "", apk_path): dev for dev in targets}
+                futs = {
+                    pool.submit(self.detector.install_apk_adb, dev.adb_serial or "", per_dev_apk[dev.device_id]): dev
+                    for dev in targets
+                    if dev.device_id in per_dev_apk
+                }
                 for fut, dev in futs.items():
                     ok, msg = fut.result()
+                    chosen_path = per_dev_apk[dev.device_id]
+                    chosen_name = Path(chosen_path).name
                     if ok:
                         ok_n += 1
                         if is_kitsune:
                             dev.magisk_app_status = MagiskAppStatus.INSTALLED
-                            dev.magisk_app_detail = "Kitsune Mask"
-                    self._ui_queue.put(("log", f"[{dev.display_serial}] Install {apk_name}: {msg}"))
+                            dev.magisk_app_detail = self._apk_display_label(chosen_path)
+                    self._ui_queue.put(("log", f"[{dev.display_serial}] Install {chosen_name}: {msg}"))
             self._ui_queue.put(("apk_done", (ok_n, len(targets), apk_name)))
 
         threading.Thread(target=worker, daemon=True).start()
@@ -2988,19 +3277,20 @@ class OneClickRootGUI:
             try:
                 found = self.detector.scan_all()
                 if self.auto_kitsune_var.get():
-                    apk_path = self.cfg.resolve_apk()
-                    if apk_path:
-                        for dev in found:
-                            if (
-                                dev.mode == DeviceMode.ADB_NORMAL
-                                and dev.adb_serial
-                                and dev.magisk_app_status == MagiskAppStatus.NOT_INSTALLED
-                            ):
-                                ok, msg = self.detector.install_apk_adb(dev.adb_serial, apk_path)
-                                if ok:
-                                    dev.magisk_app_status = MagiskAppStatus.INSTALLED
-                                    dev.magisk_app_detail = "Kitsune Mask (Auto)"
-                                self._ui_queue.put(("log", f"[{dev.display_serial}] Auto-Install Kitsune: {msg}"))
+                    for dev in found:
+                        if (
+                            dev.mode == DeviceMode.ADB_NORMAL
+                            and dev.adb_serial
+                            and dev.magisk_app_status == MagiskAppStatus.NOT_INSTALLED
+                        ):
+                            apk_path = self.cfg.resolve_apk(brand=dev.brand.value)
+                            if not apk_path:
+                                continue
+                            ok, msg = self.detector.install_apk_adb(dev.adb_serial, apk_path)
+                            if ok:
+                                dev.magisk_app_status = MagiskAppStatus.INSTALLED
+                                dev.magisk_app_detail = f"{self._apk_display_label(apk_path)} (Auto)"
+                            self._ui_queue.put(("log", f"[{dev.display_serial}] Auto-Install {Path(apk_path).name}: {msg}"))
                 self._ui_queue.put(("scan_done", found))
             except Exception as exc:  # noqa: BLE001
                 self._ui_queue.put(("error", f"Scan gagal: {exc}"))
@@ -3021,7 +3311,7 @@ class OneClickRootGUI:
         if self.is_flashing:
             return
         if not self.devices:
-            messagebox.showwarning("Tidak Ada HP", "Belum ada HP Samsung terdeteksi. Klik 'Scan' terlebih dahulu.")
+            messagebox.showwarning("Tidak Ada HP", "Belum ada HP terdeteksi. Klik 'Scan' terlebih dahulu.")
             return
         targets = self._get_checked_devices()
         if not targets:
@@ -3033,6 +3323,9 @@ class OneClickRootGUI:
         if self.is_flashing:
             return
         backend_name = self.backend_var.get()
+        if backend_name != "dry_run" and any(d.brand == DeviceBrand.XIAOMI_MTK for d in targets):
+            if not self._show_mtk_driver_preflight_dialog(require_confirm=True):
+                return
         if backend_name != "dry_run":
             conflicts = detect_conflicting_flasher_apps()
             conflict_note = (
@@ -3236,7 +3529,7 @@ class OneClickRootGUI:
                             f"Root={self._format_root_text(d)} | App={self._format_app_text(d)}"
                         )
                 else:
-                    self._log("Scan selesai: tidak ada HP Samsung yang terhubung.")
+                    self._log("Scan selesai: tidak ada HP yang terhubung.")
             elif kind == "auto_select":
                 self.selected_ids.add(str(payload))
             elif kind == "apk_done":

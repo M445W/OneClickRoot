@@ -8,11 +8,18 @@ from pathlib import Path
 from typing import Optional
 
 
+class DeviceBrand(str, Enum):
+    SAMSUNG = "SAMSUNG"
+    XIAOMI_MTK = "XIAOMI_MTK"
+
+
 class DeviceMode(str, Enum):
     ADB_NORMAL = "ADB_NORMAL"
     ADB_UNAUTHORIZED = "ADB_UNAUTHORIZED"
     MODEM_NORMAL = "MODEM_NORMAL"
     DOWNLOAD_MODE = "DOWNLOAD_MODE"
+    FASTBOOT_MODE = "FASTBOOT_MODE"
+    MTK_BROM_PRELOADER = "MTK_BROM_PRELOADER"
     UNKNOWN = "UNKNOWN"
 
 
@@ -74,6 +81,10 @@ class DeviceInfo:
     magisk_app_status: MagiskAppStatus = MagiskAppStatus.UNKNOWN
     magisk_app_detail: str = ""
     raw_info: str = ""
+    brand: DeviceBrand = DeviceBrand.SAMSUNG
+    codename: str = ""
+    os_incremental: str = ""
+    active_slot: str = "a"
 
     @property
     def display_port(self) -> str:
@@ -124,6 +135,40 @@ class FirmwareSet:
         if csc:
             files.append((self.active_csc_slot, csc))
         return files
+
+
+@dataclass
+class EarthFirmwareSet:
+    """Cached firmware artifacts for Redmi 12C / POCO C55 (earth, MT6768)."""
+
+    model: str
+    os_incremental: str
+    folder: Path
+    preloader_path: Optional[Path] = None
+    lk_patched_path: Optional[Path] = None
+    boot_magisk_path: Optional[Path] = None
+    vbmeta_disabled_path: Optional[Path] = None
+    stock_lk_path: Optional[Path] = None
+    stock_boot_path: Optional[Path] = None
+    stock_vbmeta_path: Optional[Path] = None
+
+    @property
+    def has_fast_root_set(self) -> bool:
+        return bool(
+            self.boot_magisk_path
+            and self.boot_magisk_path.is_file()
+            and self.vbmeta_disabled_path
+            and self.vbmeta_disabled_path.is_file()
+        )
+
+    @property
+    def has_stock_set(self) -> bool:
+        return bool(
+            self.stock_boot_path
+            and self.stock_boot_path.is_file()
+            and self.stock_vbmeta_path
+            and self.stock_vbmeta_path.is_file()
+        )
 
 
 @dataclass

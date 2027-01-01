@@ -15,7 +15,7 @@ from .bit_parser import (
     parse_bit_from_version,
 )
 from .config import AppConfig
-from .models import FirmwareSet
+from .models import EarthFirmwareSet, FirmwareSet
 
 _PATCHED_KEYWORDS = ("MAGISK", "PATCHED", "KITSUNE", "ROOT")
 _FILENAME_VER_RE = re.compile(r"([A-Z0-9]{4,9}[A-Z]{2}[USEB][0-9A-Z][A-Z0-9]{4})")
@@ -31,12 +31,14 @@ class FirmwareManager:
     def __init__(self, config: AppConfig) -> None:
         self.config = config
         self._index: dict[str, dict[int, FirmwareSet]] = {}
+        self._earth_index: dict[str, EarthFirmwareSet] = {}
         self.warnings: list[str] = []
         self.reload()
 
     def reload(self) -> None:
         """Scan firmware_dir and rebuild the (model -> bit_num -> FirmwareSet) index."""
         self._index.clear()
+        self._earth_index.clear()
         self.warnings.clear()
 
         root = self.config.firmware_dir
@@ -48,6 +50,14 @@ class FirmwareManager:
             if not model_dir.is_dir():
                 continue
             model = normalize_model(model_dir.name)
+            if model == "REDMI-12C-EARTH":
+                for inc_dir in sorted(model_dir.iterdir()):
+                    if not inc_dir.is_dir():
+                        continue
+                    earth_fw = self._scan_earth_folder(model, inc_dir)
+                    if earth_fw is not None:
+                        self._earth_index[inc_dir.name.strip()] = earth_fw
+                continue
             for bit_dir in sorted(model_dir.iterdir()):
                 if not bit_dir.is_dir():
                     continue
@@ -133,6 +143,47 @@ class FirmwareManager:
             is_stock_ap=(ap_patched_path is None and ap_stock_path is not None),
         )
         return fw, ("; ".join(warn_parts) if warn_parts else None)
+
+    @staticmethod
+    def _scan_earth_folder(model: str, folder: Path) -> Optional[EarthFirmwareSet]:
+        def _opt(p: Path) -> Optional[Path]:
+            return p if p.is_file() else None
+
+        stock_dir = folder / "stock"
+        fw = EarthFirmwareSet(
+            model=model,
+            os_incremental=folder.name.strip(),
+            folder=folder,
+            preloader_path=_opt(folder / "preloader_earth.bin"),
+            lk_patched_path=_opt(folder / "lk_patched.img"),
+            boot_magisk_path=_opt(folder / "boot_magisk.img"),
+            vbmeta_disabled_path=_opt(folder / "vbmeta_disabled.img"),
+            stock_lk_path=_opt(stock_dir / "stock_lk.img"),
+            stock_boot_path=_opt(stock_dir / "boot.img"),
+            stock_vbmeta_path=_opt(stock_dir / "vbmeta.img"),
+        )
+        if not any(
+            (
+                fw.preloader_path,
+                fw.lk_patched_path,
+                fw.boot_magisk_path,
+                fw.vbmeta_disabled_path,
+                fw.stock_lk_path,
+                fw.stock_boot_path,
+                fw.stock_vbmeta_path,
+            )
+        ):
+            return None
+        return fw
+
+    def match_earth_firmware(self, os_incremental: str) -> Optional[EarthFirmwareSet]:
+        key = (os_incremental or "").strip()
+        if not key:
+            return None
+        return self._earth_index.get(key)
+
+    def list_earth_firmware(self) -> list[EarthFirmwareSet]:
+        return [self._earth_index[k] for k in sorted(self._earth_index)]
 
     def list_available(self) -> list[FirmwareSet]:
         """Return all valid indexed FirmwareSets."""

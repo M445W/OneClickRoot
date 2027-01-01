@@ -29,6 +29,7 @@ class FlashingConfig:
     csc_mode: str = "home_csc"  # "home_csc" | "csc" | "custom"
     custom_ap_path: str = ""
     custom_csc_path: str = ""
+    magisk_apk_choice: str = "auto"  # "auto" | filename in tools/
     max_workers: int = 4
     auto_reboot: bool = True
     reboot_download_timeout: int = 45
@@ -40,15 +41,21 @@ class DetectionConfig:
     enable_adb: bool = True
     enable_modem_at: bool = True
     enable_download_dvif: bool = True
+    enable_fastboot: bool = True
+    enable_mtk_brom: bool = True
     poll_interval_sec: float = 2.0
 
 
 @dataclass
 class BinariesConfig:
     adb: str = ""
+    fastboot: str = ""
     thor: str = ""
     odin4: str = ""
     lz4: str = ""
+    mtk_python: str = ""
+    mtk_script: str = ""
+    redmi_magisk_apk: str = ""
 
 
 @dataclass
@@ -84,8 +91,26 @@ class AppConfig:
                     return str(local)
         return shutil.which(name)
 
-    def resolve_apk(self, filename: str = "") -> str | None:
-        """Find Magisk/Kitsune APK universally from tools/ first, then nearby folders."""
+    def list_available_apks(self) -> list[Path]:
+        """List unique *.apk files found in tools/ (deduplicated by lowercase filename)."""
+        app_dir = get_app_dir()
+        search_dirs = [self.tools_dir, app_dir / "tools"]
+        seen: set[str] = set()
+        found: list[Path] = []
+        for folder in search_dirs:
+            if not folder.exists() or not folder.is_dir():
+                continue
+            for p in sorted(folder.iterdir(), key=lambda x: x.name.lower()):
+                if not (p.is_file() and p.suffix.lower() == ".apk"):
+                    continue
+                key = p.name.lower()
+                if key not in seen:
+                    seen.add(key)
+                    found.append(p)
+        return sorted(found, key=lambda x: x.name.lower())
+
+    def resolve_apk(self, filename: str = "", *, brand: str = "SAMSUNG") -> str | None:
+        """Find Magisk/Kitsune APK respecting explicit choice and brand-aware defaults."""
         app_dir = get_app_dir()
         search_dirs = [
             self.tools_dir,
@@ -104,14 +129,49 @@ class AppConfig:
                     Path("/usr/share/oneclickroot/tools"),
                 ]
             )
-        # 1. Exact filename if specified
-        if filename:
+
+        def _find_exact(target_name: str) -> str | None:
             for folder in search_dirs:
-                candidate = folder / filename
+                candidate = folder / target_name
                 if candidate.exists() and candidate.is_file():
                     return str(candidate)
+            return None
 
-        # 2. Universal match: any *kitsune*.apk, *magisk*.apk, or *.apk in tools/
+        # 1. Explicit filename argument or user dropdown override
+        chosen = filename.strip()
+        if chosen and chosen.lower() != "auto":
+            hit = _find_exact(chosen)
+            if hit:
+                return hit
+        elif (self.flashing.magisk_apk_choice or "").strip().lower() not in ("", "auto"):
+            hit = _find_exact(self.flashing.magisk_apk_choice.strip())
+            if hit:
+                return hit
+
+        # 2. Brand-aware automatic selection
+        brand_u = (brand or "SAMSUNG").strip().upper()
+        if brand_u == "XIAOMI_MTK":
+            if self.binaries.redmi_magisk_apk:
+                hit = _find_exact(self.binaries.redmi_magisk_apk)
+                if hit:
+                    return hit
+            for folder in search_dirs:
+                if not folder.exists() or not folder.is_dir():
+                    continue
+                apks = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() == ".apk")
+                if not apks:
+                    continue
+                for p in apks:
+                    low = p.name.lower()
+                    if "magisk" in low and "kitsune" not in low:
+                        return str(p)
+                for p in apks:
+                    if "magisk" in p.name.lower():
+                        return str(p)
+                return str(apks[0])
+            return None
+
+        # Samsung default: preserve exact existing priority (*kitsune* -> *magisk* -> first *.apk)
         for folder in search_dirs:
             if not folder.exists() or not folder.is_dir():
                 continue
@@ -126,6 +186,52 @@ class AppConfig:
                     return str(p)
             return str(apks[0])
         return None
+
+    def resolve_mtkclient(self) -> tuple[str | None, str | None]:
+        """Locate mtkclient (python_executable, mtk_py_script) from config, tools/, or sibling repo."""
+        if self.binaries.mtk_python and self.binaries.mtk_script:
+            py_p = Path(self.binaries.mtk_python)
+            sc_p = Path(self.binaries.mtk_script)
+            if not py_p.is_absolute():
+                py_p = (self.root_dir / py_p).resolve()
+            if not sc_p.is_absolute():
+                sc_p = (self.root_dir / sc_p).resolve()
+            if py_p.is_file() and sc_p.is_file():
+                return str(py_p), str(sc_p)
+
+        app_dir = get_app_dir()
+        candidates = [
+            self.tools_dir / "mtkclient",
+            app_dir / "tools" / "mtkclient",
+            self.root_dir.parent / "Xiaomi-Root" / "mtkclient",
+        ]
+        venv_rel = Path(".venv/Scripts/python.exe") if sys.platform == "win32" else Path(".venv/bin/python")
+        for base in candidates:
+            script = base / "mtk.py"
+            if not script.is_file():
+                continue
+            venv_py = base / venv_rel
+            py_exe = str(venv_py) if venv_py.is_file() else sys.executable
+            return py_exe, str(script)
+        return None, None
+
+    def resolve_driver_installers(self) -> dict[str, Path | None]:
+        """Find UsbDk MSI and MTK USB EXE installers inside tools/."""
+        app_dir = get_app_dir()
+        usbdk_msi: Path | None = None
+        mtk_usb_exe: Path | None = None
+        for folder in (self.tools_dir, app_dir / "tools"):
+            if not folder.exists() or not folder.is_dir():
+                continue
+            for p in sorted(folder.iterdir(), key=lambda x: x.name.lower()):
+                if not p.is_file():
+                    continue
+                low = p.name.lower()
+                if usbdk_msi is None and "usbdk" in low and low.endswith(".msi"):
+                    usbdk_msi = p
+                if mtk_usb_exe is None and "mtk" in low and "usb" in low and low.endswith(".exe"):
+                    mtk_usb_exe = p
+        return {"usbdk_msi": usbdk_msi, "mtk_usb_exe": mtk_usb_exe}
 
 
 def _xdg_config_dir() -> Path:
@@ -197,6 +303,7 @@ def load_config(config_path: str | Path = "config.yaml") -> AppConfig:
             csc_mode=str(flashing_raw.get("csc_mode", "home_csc")).strip().lower(),
             custom_ap_path=str(flashing_raw.get("custom_ap_path", "")),
             custom_csc_path=str(flashing_raw.get("custom_csc_path", "")),
+            magisk_apk_choice=str(flashing_raw.get("magisk_apk_choice", "auto")).strip() or "auto",
             max_workers=int(flashing_raw.get("max_workers", 4)),
             auto_reboot=bool(flashing_raw.get("auto_reboot", True)),
             reboot_download_timeout=int(flashing_raw.get("reboot_download_timeout", 45)),
@@ -206,13 +313,19 @@ def load_config(config_path: str | Path = "config.yaml") -> AppConfig:
             enable_adb=bool(detection_raw.get("enable_adb", True)),
             enable_modem_at=bool(detection_raw.get("enable_modem_at", True)),
             enable_download_dvif=bool(detection_raw.get("enable_download_dvif", True)),
+            enable_fastboot=bool(detection_raw.get("enable_fastboot", True)),
+            enable_mtk_brom=bool(detection_raw.get("enable_mtk_brom", True)),
             poll_interval_sec=float(detection_raw.get("poll_interval_sec", 2.0)),
         ),
         binaries=BinariesConfig(
             adb=str(binaries_raw.get("adb", "")),
+            fastboot=str(binaries_raw.get("fastboot", "")),
             thor=str(binaries_raw.get("thor", "")),
             odin4=str(binaries_raw.get("odin4", "")),
             lz4=str(binaries_raw.get("lz4", "")),
+            mtk_python=str(binaries_raw.get("mtk_python", "")),
+            mtk_script=str(binaries_raw.get("mtk_script", "")),
+            redmi_magisk_apk=str(binaries_raw.get("redmi_magisk_apk", "")),
         ),
     )
     cfg.logs_dir.mkdir(parents=True, exist_ok=True)

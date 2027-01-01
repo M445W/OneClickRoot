@@ -12,10 +12,11 @@ from typing import Optional
 
 from .backends import create_backend
 from .backends.base import FlashBackend, FlashError
+from .backends.mtk_earth_cli import MtkEarthBackend
 from .config import AppConfig
 from .detector import HybridDetector
 from .firmware_manager import FirmwareManager
-from .models import TERMINAL_JOB_STATUSES, BootloaderStatus, DeviceInfo, DeviceMode, FlashJob, JobStatus
+from .models import TERMINAL_JOB_STATUSES, BootloaderStatus, DeviceBrand, DeviceInfo, DeviceMode, FlashJob, JobStatus
 
 
 class MassFlashOrchestrator:
@@ -32,6 +33,7 @@ class MassFlashOrchestrator:
         self.detector = detector or HybridDetector(config)
         self.fw_manager = fw_manager or FirmwareManager(config)
         self.backend = backend or create_backend(config)
+        self._earth_backend: Optional[MtkEarthBackend] = None
 
         self._lock = threading.Lock()
         self._reboot_lock = threading.Lock()
@@ -135,6 +137,10 @@ class MassFlashOrchestrator:
         dev = job.device
         try:
             if self._abort_if_cancelled(job):
+                return
+
+            if dev.brand == DeviceBrand.XIAOMI_MTK:
+                self._process_xiaomi_mtk_job(job)
                 return
 
             if dev.mode == DeviceMode.ADB_UNAUTHORIZED and not dev.com_port:
@@ -262,6 +268,55 @@ class MassFlashOrchestrator:
         finally:
             job.finished_at = time.time()
             self._write_log(job)
+
+    def _process_xiaomi_mtk_job(self, job: FlashJob) -> None:
+        """Isolated pipeline for Xiaomi Redmi 12C (earth, MT6768); never alters Samsung path."""
+        dev = job.device
+        if self.backend.name == "dry_run":
+            self._update_job(job, status=JobStatus.MATCHING_FW, progress=15.0, message="Dry-Run matching Redmi 12C...")
+            time.sleep(0.1)
+            if self._abort_if_cancelled(job):
+                return
+            self._update_job(job, status=JobStatus.FLASHING, progress=60.0, message="Dry-Run flash LK/boot/vbmeta (earth)...")
+            time.sleep(0.1)
+            self._update_job(job, status=JobStatus.DONE, progress=100.0, message="DONE (Dry-Run Redmi 12C)")
+            return
+
+        self._update_job(
+            job,
+            status=JobStatus.MATCHING_FW,
+            progress=4.0,
+            message=f"Matching cache Redmi 12C ({dev.os_incremental or 'auto-dump'})...",
+        )
+        earth_fw = self.fw_manager.match_earth_firmware(dev.os_incremental)
+        if self._earth_backend is None:
+            self._earth_backend = MtkEarthBackend(self.config)
+
+        if self._abort_if_cancelled(job):
+            return
+
+        mode_label = (
+            "Stock/Rescue"
+            if self.config.flashing.ap_mode == "stock"
+            else ("Fast Root Cached" if (earth_fw and earth_fw.has_fast_root_set) else "Auto-Dump & Root")
+        )
+        self._update_job(
+            job,
+            status=JobStatus.FLASHING,
+            progress=8.0,
+            message=f"Redmi 12C [{mode_label}] ({self._earth_backend.name})",
+        )
+
+        def on_progress(pct: float, msg: str) -> None:
+            self._update_job(job, progress=pct, message=msg)
+
+        detail = self._earth_backend.flash_earth(
+            dev,
+            earth_fw,
+            on_progress,
+            cancel_event=self._cancel_event,
+        )
+        self._update_job(job, status=JobStatus.DONE, progress=100.0, message=f"DONE ({detail})")
 
     def _reboot_normal_and_capture_port(
         self,

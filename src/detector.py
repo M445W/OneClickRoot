@@ -14,7 +14,7 @@ from serial.tools import list_ports
 
 from .bit_parser import normalize_model, parse_bit_from_version
 from .config import AppConfig
-from .models import BootloaderStatus, DeviceInfo, DeviceMode, MagiskAppStatus, RootStatus
+from .models import BootloaderStatus, DeviceBrand, DeviceInfo, DeviceMode, MagiskAppStatus, RootStatus
 from .port_locks import get_port_lock, is_port_flashing
 
 SAMSUNG_VID = 0x04E8
@@ -22,6 +22,10 @@ SAMSUNG_VID = 0x04E8
 # 0x685D = Download Mode (Odin/LOKE)
 # 0x6860 / 0x6861 / 0x6862 / 0x6863 = Normal Mode (MTP/ADB/Modem)
 DOWNLOAD_MODE_PIDS = {0x685D}
+
+MTK_VID = 0x0E8D
+MTK_BROM_PID = 0x0003
+MTK_PRELOADER_PID = 0x2000
 
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -33,6 +37,7 @@ class HybridDetector:
     def __init__(self, config: AppConfig) -> None:
         self.config = config
         self.adb_bin = config.resolve_binary("adb")
+        self.fastboot_bin = config.resolve_binary("fastboot")
 
     def scan_all(self) -> list[DeviceInfo]:
         """Run all enabled detection methods and return deduplicated device list."""
@@ -48,7 +53,19 @@ class HybridDetector:
                     if dev.serial_number:
                         by_serial[dev.serial_number.upper()] = dev
 
-        if self.config.detection.enable_download_dvif or self.config.detection.enable_modem_at:
+        if self.config.detection.enable_fastboot and self.fastboot_bin:
+            for dev in self._scan_fastboot():
+                if dev.device_id not in seen_ids:
+                    devices.append(dev)
+                    seen_ids.add(dev.device_id)
+                    if dev.serial_number:
+                        by_serial[dev.serial_number.upper()] = dev
+
+        if (
+            self.config.detection.enable_download_dvif
+            or self.config.detection.enable_modem_at
+            or self.config.detection.enable_mtk_brom
+        ):
             for dev in self._scan_serial_ports():
                 sn_key = dev.serial_number.upper() if dev.serial_number else ""
                 # Merge Modem AT COM port into existing ADB entry for the same physical phone
@@ -124,6 +141,9 @@ class HybridDetector:
                     "shell",
                     (
                         "echo MODEL=$(getprop ro.product.model);"
+                        "echo DEVICE=$(getprop ro.product.device);"
+                        "echo INC=$(getprop ro.build.version.incremental);"
+                        "echo SLOT=$(getprop ro.boot.slot_suffix);"
                         "echo BL=$(getprop ro.bootloader);"
                         "echo CSC=$(getprop ro.csc.sales_code);"
                         "echo SN=$(getprop ro.serialno);"
@@ -162,6 +182,37 @@ class HybridDetector:
                 pkg_kitsune=kv.get("PKG_KITSUNE", ""),
                 pkg_magisk=kv.get("PKG_MAGISK", ""),
             )
+
+            dev_codename = kv.get("DEVICE", "").strip().lower()
+            os_inc = kv.get("INC", "").strip()
+            slot = kv.get("SLOT", "").strip().lstrip("_") or "a"
+
+            if dev_codename == "earth":
+                found.append(
+                    DeviceInfo(
+                        device_id=f"adb:{adb_id}",
+                        mode=DeviceMode.ADB_NORMAL,
+                        model="REDMI-12C-EARTH",
+                        bootloader=os_inc,
+                        bit_char=os_inc,
+                        bit_num=-1,
+                        csc=csc,
+                        adb_serial=adb_id,
+                        serial_number=serial_number,
+                        bootloader_status=bl_status,
+                        bootloader_detail=bl_detail,
+                        root_status=root_status,
+                        root_detail=root_detail,
+                        magisk_app_status=app_status,
+                        magisk_app_detail=app_detail,
+                        raw_info=props,
+                        brand=DeviceBrand.XIAOMI_MTK,
+                        codename="earth",
+                        os_incremental=os_inc,
+                        active_slot=slot,
+                    )
+                )
+                continue
 
             bit_char, bit_num = "", -1
             if bootloader:
@@ -422,12 +473,139 @@ class HybridDetector:
         except (serial.SerialException, OSError) as exc:
             return False, f"Gagal reboot {com_port}: {exc}"
 
+    def _run_fastboot(self, args: list[str], timeout: int = 8) -> tuple[int, str, str]:
+        if not self.fastboot_bin:
+            return -1, "", ""
+        proc = subprocess.run(
+            [self.fastboot_bin, *args],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            creationflags=_NO_WINDOW,
+        )
+        return proc.returncode, (proc.stdout or "").strip(), (proc.stderr or "").strip()
+
+    @staticmethod
+    def _parse_fastboot_var(combined: str, var_name: str) -> str:
+        pat = re.compile(rf"^{re.escape(var_name)}:\s*(.+)$", re.IGNORECASE | re.MULTILINE)
+        m = pat.search(combined)
+        return m.group(1).strip() if m else ""
+
+    def _scan_fastboot(self) -> list[DeviceInfo]:
+        rc, out, _err = self._run_fastboot(["devices"])
+        if rc != 0 or not out:
+            return []
+        found: list[DeviceInfo] = []
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) < 2 or parts[1].lower() != "fastboot":
+                continue
+            serial = parts[0]
+            _, p_out, p_err = self._run_fastboot(["-s", serial, "getvar", "product"])
+            product = self._parse_fastboot_var(f"{p_out}\n{p_err}", "product").lower()
+            if product != "earth":
+                continue
+            _, u_out, u_err = self._run_fastboot(["-s", serial, "getvar", "unlocked"])
+            unlocked = self._parse_fastboot_var(f"{u_out}\n{u_err}", "unlocked").lower()
+            _, s_out, s_err = self._run_fastboot(["-s", serial, "getvar", "current-slot"])
+            slot = self._parse_fastboot_var(f"{s_out}\n{s_err}", "current-slot").lower().lstrip("_") or "a"
+            if unlocked == "yes":
+                bl_status = BootloaderStatus.UNLOCKED
+            elif unlocked == "no":
+                bl_status = BootloaderStatus.LOCKED
+            else:
+                bl_status = BootloaderStatus.UNKNOWN
+            found.append(
+                DeviceInfo(
+                    device_id=f"fastboot:{serial}",
+                    mode=DeviceMode.FASTBOOT_MODE,
+                    model="REDMI-12C-EARTH",
+                    adb_serial=serial,
+                    serial_number=serial,
+                    bootloader_status=bl_status,
+                    bootloader_detail=f"Fastboot unlocked:{unlocked or '?'}",
+                    brand=DeviceBrand.XIAOMI_MTK,
+                    codename="earth",
+                    active_slot=slot,
+                )
+            )
+        return found
+
+    def check_mtk_environment(self) -> dict[str, object]:
+        """Check UsbDk, MTK USB driver, fastboot.exe, adb.exe, and mtkclient availability."""
+        usbdk_ok = True
+        mtk_driver_ok = True
+        if sys.platform == "win32":
+            try:
+                p_usbdk = subprocess.run(
+                    ["sc", "query", "UsbDk"],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=6,
+                    check=False,
+                    creationflags=_NO_WINDOW,
+                )
+                usbdk_ok = p_usbdk.returncode == 0
+            except (OSError, subprocess.SubprocessError):
+                usbdk_ok = False
+            try:
+                p_drv = subprocess.run(
+                    ["pnputil", "/enum-drivers"],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                    creationflags=_NO_WINDOW,
+                )
+                drv_txt = (p_drv.stdout or "").lower()
+                mtk_driver_ok = any(k in drv_txt for k in ("mediatek", "mtk", "vcom", "preloader"))
+            except (OSError, subprocess.SubprocessError):
+                mtk_driver_ok = False
+
+        adb_path = self.config.resolve_binary("adb")
+        fastboot_path = self.config.resolve_binary("fastboot")
+        mtk_py, mtk_script = self.config.resolve_mtkclient()
+        installers = self.config.resolve_driver_installers()
+        return {
+            "usbdk_ok": usbdk_ok,
+            "mtk_driver_ok": mtk_driver_ok,
+            "adb_path": adb_path,
+            "fastboot_path": fastboot_path,
+            "mtk_python": mtk_py,
+            "mtk_script": mtk_script,
+            "usbdk_msi": installers.get("usbdk_msi"),
+            "mtk_usb_exe": installers.get("mtk_usb_exe"),
+            "ready_for_fastboot": bool(adb_path and fastboot_path),
+            "ready_for_brom": bool(usbdk_ok and mtk_driver_ok and mtk_py and mtk_script),
+        }
+
     def reboot_device(self, dev: DeviceInfo, target: str = "normal") -> tuple[bool, str]:
-        """Reboot a device into 'normal', 'download', or 'recovery' across ADB, Modem AT, or LOKE."""
+        """Reboot a device into 'normal', 'download', or 'recovery' across ADB, Fastboot, Modem AT, or LOKE."""
         mode_target = target.strip().lower()
+        if dev.mode == DeviceMode.FASTBOOT_MODE and dev.adb_serial and self.fastboot_bin:
+            fb_args = ["-s", dev.adb_serial, "reboot", "bootloader"] if mode_target == "download" else ["-s", dev.adb_serial, "reboot"]
+            rc, _out, _err = self._run_fastboot(fb_args, timeout=10)
+            if rc == 0:
+                return True, f"Fastboot reboot -> {'bootloader' if mode_target == 'download' else 'normal'}"
+            return False, "Gagal reboot dari Fastboot"
+
         if mode_target == "download":
             if dev.mode == DeviceMode.DOWNLOAD_MODE:
                 return True, "Sudah berada di Download Mode"
+            if dev.brand == DeviceBrand.XIAOMI_MTK and dev.adb_serial and dev.mode == DeviceMode.ADB_NORMAL and self.adb_bin:
+                proc = subprocess.run(
+                    [self.adb_bin, "-s", dev.adb_serial, "reboot", "bootloader"],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                    creationflags=_NO_WINDOW,
+                )
+                if proc.returncode == 0:
+                    return True, "Reboot -> Fastboot Mode (ADB)"
             if dev.adb_serial and dev.mode == DeviceMode.ADB_NORMAL and self.reboot_adb_to_download(dev.adb_serial):
                 return True, "Reboot -> Download Mode (ADB)"
             if dev.com_port and self.reboot_modem_to_download(dev.com_port):
@@ -572,12 +750,35 @@ class HybridDetector:
             return True
         return "VID_04E8&PID_685D" in hwid
 
+    @staticmethod
+    def _is_mtk_port(port_info: object) -> bool:
+        vid = getattr(port_info, "vid", None)
+        pid = getattr(port_info, "pid", None)
+        hwid = (getattr(port_info, "hwid", "") or "").upper()
+        if vid == MTK_VID and pid in (MTK_BROM_PID, MTK_PRELOADER_PID):
+            return True
+        return "VID_0E8D&PID_0003" in hwid or "VID_0E8D&PID_2000" in hwid
+
     def _scan_serial_ports(self) -> list[DeviceInfo]:
         found: list[DeviceInfo] = []
         for p in list_ports.comports():
-            if not self._is_samsung_port(p):
-                continue
             if is_port_flashing(p.device):
+                continue
+            if not self._is_samsung_port(p):
+                if self.config.detection.enable_mtk_brom and self._is_mtk_port(p):
+                    pid = getattr(p, "pid", None)
+                    kind = "BROM" if pid == MTK_BROM_PID or "PID_0003" in (getattr(p, "hwid", "") or "").upper() else "Preloader"
+                    found.append(
+                        DeviceInfo(
+                            device_id=f"mtk:{p.device}",
+                            mode=DeviceMode.MTK_BROM_PRELOADER,
+                            model="REDMI-12C-EARTH",
+                            com_port=p.device,
+                            bootloader_detail=f"MTK {kind} ({p.device})",
+                            brand=DeviceBrand.XIAOMI_MTK,
+                            codename="earth",
+                        )
+                    )
                 continue
 
             usb_serial = (getattr(p, "serial_number", "") or "").strip()
