@@ -2,7 +2,18 @@
 
 # Changelog — OneClickRoot
 
-Semua perubahan utama pada aplikasi **OneClickRoot (Samsung Galaxy A04 Mass-Root + Auto-BIT + HOME_CSC)** didokumentasikan di file ini.
+Semua perubahan utama pada aplikasi **OneClickRoot (Samsung Galaxy A04 & Xiaomi Redmi 12C Multi-Brand Mass-Root)** didokumentasikan di file ini.
+
+## [1.8.0] - 2027-01-02
+### Added
+- **Dukungan Multi-Brand: Xiaomi Redmi 12C / POCO C55 (`earth`, MT6768)**: Bypass UBL otomatis via MTK BROM (`src/earth_lk_tool.py`, `src/backends/mtk_earth_cli.py`, patch `lk` + rebuild hash `cert2` tanpa tunggu Mi Unlock 7 hari & tanpa wipe data), deteksi otomatis slot A/B (`_a`/`_b`) via ADB/Fastboot, jalur Universal auto-dump/patch + auto-cache (`firmware/REDMI-12C-EARTH/<build_id>/`) untuk Jalur Cepat, serta Unroot/Stock restore dari `logs/backups/<serial>/backup/`.
+- **Pemisahan Menu Sidebar Samsung & Redmi 12C**: Menu terpisah `Samsung Root` dan `Redmi 12C Root` dengan kontrol opsi, kolom tabel, header Firmware Repo, serta menu `Reboot ▾` / `ADB & Tools ▾` khusus per brand.
+- **Halaman Panduan Root In-App (`Panduan Root`)**: Tambah menu panduan lengkap awal sampai akhir per tipe HP (`src/root_guides.py` + `src/gui.py`) dengan ringkasan cepat, peringatan penting, 5 tahap langkah demi langkah, tombol cek driver/bentrok port, dan troubleshooting cepat.
+- **Brand-Aware Magisk APK & Driver Preflight MTK/UsbDk**: Dropdown `Magisk: Auto (Brand)` (`27.2-kitsune-4-magisk.apk` untuk Samsung, `Magisk-v31.1.apk` untuk Redmi 12C, atau pilih manual `tools/*.apk`) + dialog `Cek & Install Driver MTK / UsbDk (Redmi 12C)`.
+- **Packaging Linux & CLI (`src/cli.py`, `.deb`)**: Refactor entrypoint CLI ke `src/cli.py`, tambah `pyproject.toml`, skrip build Debian (`packaging/linux/build_deb.sh`), dan workflow CI `.github/workflows/linux-package.yml`.
+
+### Changed
+- **Dokumentasi & Build**: Perbarui `README.md`, `README.en.md`, `CHANGELOG.md`, `CHANGELOG.en.md`, serta `OneClickRoot.exe` agar selaras dengan fitur Multi-Brand dan panduan in-app.
 
 ## [1.7.0] - 2026-12-17
 ### Changed

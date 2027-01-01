@@ -37,6 +37,7 @@ from .models import (
 )
 from .orchestrator import MassFlashOrchestrator
 from .port_locks import detect_conflicting_flasher_apps
+from .root_guides import PhoneRootGuide, get_root_guide
 
 # ---------------------------------------------------------------------------
 # Frosted Midnight Glass Palette
@@ -117,6 +118,7 @@ if _IS_WIN:
     ICO_POWER = "\uE7E8"
     ICO_IDENTIFY = "\uE706"
     ICO_TOOLS = "\uE90F"
+    ICO_BOOK = "\uE82D"
 else:
     ICO_SCAN = "\u21BB"
     ICO_BOLT = "\u26A1"
@@ -140,6 +142,7 @@ else:
     ICO_POWER = "\u23FB"
     ICO_IDENTIFY = "\u2316"
     ICO_TOOLS = "\u2699"
+    ICO_BOOK = "\u2261"
 
 AP_OPT_ROOT = "AP: Patched (Root)"
 AP_OPT_STOCK = "AP: Bawaan (Stock)"
@@ -150,6 +153,10 @@ CSC_OPT_HOME = "CSC: HOME_CSC (Aman)"
 CSC_OPT_WIPE = "CSC: Full CSC (Wipe)"
 CSC_OPT_CUSTOM = "CSC: Custom File..."
 CSC_OPTIONS = [CSC_OPT_HOME, CSC_OPT_WIPE, CSC_OPT_CUSTOM]
+
+REDMI_OPT_ROOT = "Mode: Root (Magisk)"
+REDMI_OPT_STOCK = "Mode: Unroot (Stock)"
+REDMI_MODE_OPTIONS = [REDMI_OPT_ROOT, REDMI_OPT_STOCK]
 
 _PNG_CACHE: dict[tuple[object, ...], bytes] = {}
 
@@ -1298,12 +1305,14 @@ class OneClickRootGUI:
         self.fw_mgr = FirmwareManager(self.cfg)
         self.detector = HybridDetector(self.cfg)
 
+        self.all_devices: list[DeviceInfo] = []
         self.devices: list[DeviceInfo] = []
         self.selected_ids: set[str] = set()
         self.orch: Optional[MassFlashOrchestrator] = None
         self.is_scanning = False
         self.is_flashing = False
         self.watch_active = False
+        self.active_brand: DeviceBrand = DeviceBrand.SAMSUNG
         self.active_page = "devices"
         self._last_job_states: dict[str, tuple[str, str]] = {}
         self._last_jobs_by_id: dict[str, FlashJob] = {}
@@ -1351,7 +1360,7 @@ class OneClickRootGUI:
     # Window & Theme Styling
     # ------------------------------------------------------------------
     def _configure_window(self) -> None:
-        self.root.title("OneClickRoot — Samsung Galaxy A04 (Auto-BIT + HOME_CSC)")
+        self.root.title("OneClickRoot — Samsung & Redmi Mass-Root")
         sw = self.root.winfo_screenwidth()
         sh = self.root.winfo_screenheight()
 
@@ -1441,15 +1450,17 @@ class OneClickRootGUI:
         title_col = tk.Frame(brand, bg=BG_SIDEBAR)
         title_col.pack(side="left")
         tk.Label(title_col, text="OneClickRoot", bg=BG_SIDEBAR, fg=FG_PRIMARY, font=(self.display_family, 13, "bold")).pack(anchor="w")
-        tk.Label(title_col, text="Galaxy A04 Mass-Root", bg=BG_SIDEBAR, fg=FG_MUTED, font=(self.text_family, 8)).pack(anchor="w")
+        tk.Label(title_col, text="Multi-Brand Mass-Root", bg=BG_SIDEBAR, fg=FG_MUTED, font=(self.text_family, 8)).pack(anchor="w")
 
         tk.Frame(sidebar, bg=BORDER_SUBTLE, height=1).pack(fill="x", padx=self._s(14), pady=(0, self._s(12)))
 
         self.seg_nav = SidebarNav(
             sidebar,
             items=[
-                ("devices", ICO_PHONE, "Devices & Flash"),
+                ("samsung", ICO_PHONE, "Samsung Root"),
+                ("redmi", ICO_BOLT, "Redmi 12C Root"),
                 ("firmware", ICO_PACKAGE, "Firmware Repo"),
+                ("guide", ICO_BOOK, "Panduan Root"),
                 ("logs", ICO_CONSOLE, "Activity Logs"),
             ],
             on_select=self._switch_page,
@@ -1460,9 +1471,10 @@ class OneClickRootGUI:
         )
         self.seg_nav.pack(anchor="n", padx=0)
 
+        self.sidebar_footer_var = tk.StringVar(value="Mode: Samsung Galaxy A04\nAuto-BIT  •  HOME_CSC Safe")
         tk.Label(
             sidebar,
-            text="Auto-BIT  •  HOME_CSC Safe\nAnti-Rollback aktif",
+            textvariable=self.sidebar_footer_var,
             bg=BG_SIDEBAR,
             fg=FG_SECONDARY,
             justify="left",
@@ -1472,13 +1484,14 @@ class OneClickRootGUI:
         # 1. Top bar: page title + status capsule
         header = tk.Frame(main_area, bg=BG_APP, padx=pad_x, pady=self._s(14))
         header.pack(fill="x")
-        self.page_title_var = tk.StringVar(value="Devices & Flash")
+        self.page_title_var = tk.StringVar(value="Samsung Root — Devices & Flash")
+        self.page_subtitle_var = tk.StringVar(value="Samsung Galaxy A04  •  Auto-BIT & HOME_CSC Safe Flasher")
         title_box = tk.Frame(header, bg=BG_APP)
         title_box.pack(side="left")
         tk.Label(title_box, textvariable=self.page_title_var, bg=BG_APP, fg=FG_PRIMARY, font=(self.display_family, 17, "bold")).pack(anchor="w")
         tk.Label(
             title_box,
-            text="Samsung Galaxy A04  •  Auto-BIT & HOME_CSC Safe Flasher",
+            textvariable=self.page_subtitle_var,
             bg=BG_APP,
             fg=FG_MUTED,
             font=(self.text_family, 9),
@@ -1565,13 +1578,16 @@ class OneClickRootGUI:
 
         self.page_devices = tk.Frame(self.main_glass.body, bg=BG_GLASS_BODY)
         self.page_firmware = tk.Frame(self.main_glass.body, bg=BG_GLASS_BODY)
+        self.page_guide = tk.Frame(self.main_glass.body, bg=BG_GLASS_BODY)
         self.page_logs = tk.Frame(self.main_glass.body, bg=BG_GLASS_BODY)
 
         self._build_devices_page(self.page_devices)
         self._build_firmware_page(self.page_firmware)
+        self._build_guide_page(self.page_guide)
         self._build_logs_page(self.page_logs)
 
-        self._switch_page("devices")
+        self._apply_brand_ui()
+        self._switch_page("samsung")
 
     def _make_dark_menu(self, parent: tk.Widget) -> tk.Menu:
         return tk.Menu(
@@ -1689,18 +1705,6 @@ class OneClickRootGUI:
         self.btn_reboot.pack(side="left", padx=(0, gap))
 
         self._reboot_menu = self._make_dark_menu(self.btn_reboot)
-        self._reboot_menu.add_command(
-            label="  Reboot -> Download Mode  ",
-            command=lambda: self._run_mass_reboot(self._get_checked_devices(), "download"),
-        )
-        self._reboot_menu.add_command(
-            label="  Reboot -> Recovery Mode (ADB)  ",
-            command=lambda: self._run_mass_reboot(self._get_checked_devices(), "recovery"),
-        )
-        self._reboot_menu.add_command(
-            label="  Reboot -> Normal System / Exit Download  ",
-            command=lambda: self._run_mass_reboot(self._get_checked_devices(), "normal"),
-        )
 
         self.btn_tools = GlassButton(
             row1,
@@ -1716,18 +1720,6 @@ class OneClickRootGUI:
         self.btn_tools.pack(side="left", padx=(0, gap))
 
         self._tools_menu = self._make_dark_menu(self.btn_tools)
-        self._tools_menu.add_command(label="  Install Kitsune / Magisk (ADB)  ", command=self.on_install_kitsune_clicked)
-        self._tools_menu.add_command(label="  Install Custom APK... (ADB)  ", command=self.on_install_custom_apk_clicked)
-        self._tools_menu.add_command(label="  Connect WiFi Massal... (ADB)  ", command=self.on_connect_wifi_clicked)
-        self._tools_menu.add_separator()
-        self._tools_menu.add_command(label="  Pilih File Custom AP (.tar/.tar.md5)...  ", command=self._prompt_custom_ap)
-        self._tools_menu.add_command(label="  Pilih File Custom CSC (.tar/.tar.md5)...  ", command=self._prompt_custom_csc)
-        self._tools_menu.add_command(label="  Reset AP & CSC ke Default (Root + HOME_CSC)  ", command=self._reset_ap_csc_defaults)
-        self._tools_menu.add_separator()
-        self._tools_menu.add_command(label="  Cek & Install Driver MTK / UsbDk (Redmi 12C)  ", command=self.on_check_mtk_drivers_clicked)
-        self._tools_menu.add_command(label="  Cek Bentrok Port (Odin3 / SmartSwitch)  ", command=self.on_check_conflicts_clicked)
-        self._tools_menu.add_command(label="  Pilih Semua Device (☑)  ", command=lambda: self._set_all_selection(True))
-        self._tools_menu.add_command(label="  Hapus Semua Pilihan (☐)  ", command=lambda: self._set_all_selection(False))
 
         self.btn_reload_fw = GlassButton(
             row1,
@@ -1745,9 +1737,12 @@ class OneClickRootGUI:
         # Frosted hairline divider
         tk.Frame(host, bg="#d9e0ea", height=1).pack(fill="x", pady=(self._s(8), self._s(8)))
 
-        # Row 2: AP & CSC Selectors + Toggle Switches + Backend & Workers
-        row2 = tk.Frame(host, bg=BG_GLASS_BODY)
-        row2.pack(fill="x")
+        # Row 2 host: swaps brand-specific control bars (Samsung vs Redmi 12C)
+        self.row2_host = tk.Frame(host, bg=BG_GLASS_BODY)
+        self.row2_host.pack(fill="x")
+
+        # --- Samsung Row 2 ---
+        self.row2_samsung = tk.Frame(self.row2_host, bg=BG_GLASS_BODY)
 
         init_ap = (
             AP_OPT_CUSTOM
@@ -1756,7 +1751,7 @@ class OneClickRootGUI:
         )
         self.ap_choice_var = tk.StringVar(value=init_ap)
         self.ap_pill = GlassDropdown(
-            row2,
+            self.row2_samsung,
             variable=self.ap_choice_var,
             values=AP_OPTIONS,
             scale_fn=self._s,
@@ -1773,7 +1768,7 @@ class OneClickRootGUI:
         )
         self.csc_choice_var = tk.StringVar(value=init_csc)
         self.csc_pill = GlassDropdown(
-            row2,
+            self.row2_samsung,
             variable=self.csc_choice_var,
             values=CSC_OPTIONS,
             scale_fn=self._s,
@@ -1785,7 +1780,7 @@ class OneClickRootGUI:
 
         self.quick_root_var = tk.BooleanVar(value=self.cfg.flashing.quick_root_only)
         self.quick_root_switch = GlassSwitch(
-            row2,
+            self.row2_samsung,
             text="Quick (boot+vbmeta)",
             variable=self.quick_root_var,
             accent_theme=THEME_EMERALD,
@@ -1797,7 +1792,7 @@ class OneClickRootGUI:
 
         self.auto_kitsune_var = tk.BooleanVar(value=False)
         self.auto_kitsune_switch = GlassSwitch(
-            row2,
+            self.row2_samsung,
             text="Auto Kitsune",
             variable=self.auto_kitsune_var,
             accent_theme=THEME_AMETHYST,
@@ -1815,7 +1810,7 @@ class OneClickRootGUI:
         )
         self.magisk_apk_var = tk.StringVar(value=init_magisk)
         self.magisk_pill = GlassDropdown(
-            row2,
+            self.row2_samsung,
             variable=self.magisk_apk_var,
             values=apk_choices,
             scale_fn=self._s,
@@ -1825,8 +1820,8 @@ class OneClickRootGUI:
         )
         self.magisk_pill.pack(side="left")
 
-        # Right side controls
-        cfg_right = tk.Frame(row2, bg=BG_GLASS_BODY)
+        # Right side controls (Samsung)
+        cfg_right = tk.Frame(self.row2_samsung, bg=BG_GLASS_BODY)
         cfg_right.pack(side="right")
 
         tk.Label(
@@ -1868,19 +1863,238 @@ class OneClickRootGUI:
         )
         self.workers_stepper.pack(side="left")
 
+        # --- Redmi 12C (MTK) Row 2 ---
+        self.row2_redmi = tk.Frame(self.row2_host, bg=BG_GLASS_BODY)
+
+        init_redmi_mode = REDMI_OPT_STOCK if self.cfg.flashing.ap_mode == "stock" else REDMI_OPT_ROOT
+        self.redmi_mode_var = tk.StringVar(value=init_redmi_mode)
+        self.redmi_mode_pill = GlassDropdown(
+            self.row2_redmi,
+            variable=self.redmi_mode_var,
+            values=REDMI_MODE_OPTIONS,
+            scale_fn=self._s,
+            icon_family=self.icon_family,
+            text_family=self.text_family,
+            on_select=self._on_redmi_mode_selected,
+        )
+        self.redmi_mode_pill.pack(side="left", padx=(0, self._s(10)))
+
+        self.btn_mtk_driver = GlassButton(
+            self.row2_redmi,
+            text="Cek Driver MTK",
+            icon=ICO_TOOLS,
+            command=self.on_check_mtk_drivers_clicked,
+            theme=THEME_AMBER,
+            scale_fn=self._s,
+            icon_family=self.icon_family,
+            text_family=self.text_family,
+            height=28,
+            pad_x=10,
+        )
+        self.btn_mtk_driver.pack(side="left", padx=(0, self._s(14)))
+
+        self.redmi_auto_magisk_switch = GlassSwitch(
+            self.row2_redmi,
+            text="Auto Magisk",
+            variable=self.auto_kitsune_var,
+            accent_theme=THEME_AMETHYST,
+            scale_fn=self._s,
+            text_family=self.text_family,
+        )
+        self.redmi_auto_magisk_switch.pack(side="left", padx=(0, self._s(10)))
+
+        self.redmi_magisk_pill = GlassDropdown(
+            self.row2_redmi,
+            variable=self.magisk_apk_var,
+            values=apk_choices,
+            scale_fn=self._s,
+            icon_family=self.icon_family,
+            text_family=self.text_family,
+            on_select=self._on_magisk_apk_selected,
+        )
+        self.redmi_magisk_pill.pack(side="left", padx=(0, self._s(14)))
+
+        self.redmi_dry_run_var = tk.BooleanVar(value=False)
+        self.redmi_dry_run_switch = GlassSwitch(
+            self.row2_redmi,
+            text="Simulasi",
+            variable=self.redmi_dry_run_var,
+            accent_theme=THEME_BLUE,
+            scale_fn=self._s,
+            text_family=self.text_family,
+        )
+        self.redmi_dry_run_switch.pack(side="left")
+
+        redmi_right = tk.Frame(self.row2_redmi, bg=BG_GLASS_BODY)
+        redmi_right.pack(side="right")
+
+        tk.Label(
+            redmi_right,
+            text="Workers",
+            bg=BG_GLASS_BODY,
+            fg=FG_MUTED,
+            font=(self.text_family, 9),
+        ).pack(side="left", padx=(0, self._s(6)))
+
+        self.redmi_workers_stepper = GlassStepper(
+            redmi_right,
+            variable=self.workers_var,
+            min_val=1,
+            max_val=20,
+            scale_fn=self._s,
+            icon_family=self.icon_family,
+            text_family=self.text_family,
+        )
+        self.redmi_workers_stepper.pack(side="left")
+
+        self.row2_samsung.pack(fill="x")
+
+    def _on_redmi_mode_selected(self, choice: str) -> None:
+        is_stock = choice == REDMI_OPT_STOCK
+        self.cfg.flashing.ap_mode = "stock" if is_stock else "root"
+        target_ap = AP_OPT_STOCK if is_stock else AP_OPT_ROOT
+        self.ap_choice_var.set(target_ap)
+        self._prev_ap_opt = target_ap
+        self._log(f"Mode Redmi 12C diubah ke: {choice}")
+        self._on_flash_option_changed()
+
+    def _rebuild_brand_menus(self) -> None:
+        self._reboot_menu.delete(0, "end")
+        self._tools_menu.delete(0, "end")
+        if self.active_brand == DeviceBrand.XIAOMI_MTK:
+            self._reboot_menu.add_command(
+                label="  Reboot -> Fastboot Mode (ADB/Fastboot)  ",
+                command=lambda: self._run_mass_reboot(self._get_checked_devices(), "download"),
+            )
+            self._reboot_menu.add_command(
+                label="  Reboot -> Recovery Mode (ADB)  ",
+                command=lambda: self._run_mass_reboot(self._get_checked_devices(), "recovery"),
+            )
+            self._reboot_menu.add_command(
+                label="  Reboot -> Normal System  ",
+                command=lambda: self._run_mass_reboot(self._get_checked_devices(), "normal"),
+            )
+            self._tools_menu.add_command(label="  Install Magisk APK (ADB)  ", command=self.on_install_kitsune_clicked)
+            self._tools_menu.add_command(label="  Install Custom APK... (ADB)  ", command=self.on_install_custom_apk_clicked)
+            self._tools_menu.add_command(label="  Connect WiFi Massal... (ADB)  ", command=self.on_connect_wifi_clicked)
+            self._tools_menu.add_separator()
+            self._tools_menu.add_command(label="  Cek & Install Driver MTK / UsbDk (Redmi 12C)  ", command=self.on_check_mtk_drivers_clicked)
+            self._tools_menu.add_separator()
+            self._tools_menu.add_command(label="  Pilih Semua Device (☑)  ", command=lambda: self._set_all_selection(True))
+            self._tools_menu.add_command(label="  Hapus Semua Pilihan (☐)  ", command=lambda: self._set_all_selection(False))
+        else:
+            self._reboot_menu.add_command(
+                label="  Reboot -> Download Mode  ",
+                command=lambda: self._run_mass_reboot(self._get_checked_devices(), "download"),
+            )
+            self._reboot_menu.add_command(
+                label="  Reboot -> Recovery Mode (ADB)  ",
+                command=lambda: self._run_mass_reboot(self._get_checked_devices(), "recovery"),
+            )
+            self._reboot_menu.add_command(
+                label="  Reboot -> Normal System / Exit Download  ",
+                command=lambda: self._run_mass_reboot(self._get_checked_devices(), "normal"),
+            )
+            self._tools_menu.add_command(label="  Install Kitsune / Magisk (ADB)  ", command=self.on_install_kitsune_clicked)
+            self._tools_menu.add_command(label="  Install Custom APK... (ADB)  ", command=self.on_install_custom_apk_clicked)
+            self._tools_menu.add_command(label="  Connect WiFi Massal... (ADB)  ", command=self.on_connect_wifi_clicked)
+            self._tools_menu.add_separator()
+            self._tools_menu.add_command(label="  Pilih File Custom AP (.tar/.tar.md5)...  ", command=self._prompt_custom_ap)
+            self._tools_menu.add_command(label="  Pilih File Custom CSC (.tar/.tar.md5)...  ", command=self._prompt_custom_csc)
+            self._tools_menu.add_command(label="  Reset AP & CSC ke Default (Root + HOME_CSC)  ", command=self._reset_ap_csc_defaults)
+            self._tools_menu.add_separator()
+            self._tools_menu.add_command(label="  Cek Bentrok Port (Odin3 / SmartSwitch)  ", command=self.on_check_conflicts_clicked)
+            self._tools_menu.add_command(label="  Pilih Semua Device (☑)  ", command=lambda: self._set_all_selection(True))
+            self._tools_menu.add_command(label="  Hapus Semua Pilihan (☐)  ", command=lambda: self._set_all_selection(False))
+
+    def _apply_brand_ui(self) -> None:
+        is_redmi = self.active_brand == DeviceBrand.XIAOMI_MTK
+        self.row2_samsung.pack_forget()
+        self.row2_redmi.pack_forget()
+        if is_redmi:
+            self.row2_redmi.pack(fill="x")
+            self.page_subtitle_var.set("Redmi 12C / POCO C55 (earth)  •  MTK BROM Bypass UBL & Fastboot Root")
+            self.sidebar_footer_var.set("Mode: Redmi 12C (earth)\nMTK BROM  •  Fastboot Root")
+            self.dev_tree.heading("bootloader", text="OS Build")
+            self.dev_tree.heading("bit", text="Slot")
+            self.dev_tree.heading("magisk_app", text="Magisk App")
+            self.dev_tree.heading("csc", text="Codename")
+            self.dev_tree.heading("firmware", text="Cache / Dump")
+            self.fw_tree.heading("bit", text="OS Build")
+            self.fw_tree.heading("bl", text="LK Patched")
+            self.fw_tree.heading("ap_root", text="Boot Magisk")
+            self.fw_tree.heading("ap_stock", text="Stock Boot")
+            self.fw_tree.heading("cp", text="Preloader")
+            self.fw_tree.heading("home_csc", text="VBMeta Disabled")
+            self.fw_tree.heading("csc_wipe", text="Stock VBMeta")
+        else:
+            self.row2_samsung.pack(fill="x")
+            self.page_subtitle_var.set("Samsung Galaxy A04  •  Auto-BIT & HOME_CSC Safe Flasher")
+            self.sidebar_footer_var.set("Mode: Samsung Galaxy A04\nAuto-BIT  •  HOME_CSC Safe")
+            self.dev_tree.heading("bootloader", text="Bootloader")
+            self.dev_tree.heading("bit", text="BIT")
+            self.dev_tree.heading("magisk_app", text="Kitsune/Magisk")
+            self.dev_tree.heading("csc", text="CSC")
+            self.dev_tree.heading("firmware", text="Firmware")
+            self.fw_tree.heading("bit", text="BIT")
+            self.fw_tree.heading("bl", text="BL Archive")
+            self.fw_tree.heading("ap_root", text="AP (Patched/Root)")
+            self.fw_tree.heading("ap_stock", text="AP Bawaan (Stock)")
+            self.fw_tree.heading("cp", text="CP Archive")
+            self.fw_tree.heading("home_csc", text="HOME_CSC (Aman)")
+            self.fw_tree.heading("csc_wipe", text="CSC (Wipe Data)")
+
+        self.cmd_panel.sync_height_to_body()
+        self.redmi_mode_var.set(REDMI_OPT_STOCK if self.cfg.flashing.ap_mode == "stock" else REDMI_OPT_ROOT)
+        self._rebuild_brand_menus()
+        self._refresh_firmware_tab()
+        self._render_scanned_devices(self.all_devices, reset_selection=True, update_all=False)
+
     def _switch_page(self, key: str) -> None:
+        if key in ("samsung", "redmi"):
+            target_brand = DeviceBrand.SAMSUNG if key == "samsung" else DeviceBrand.XIAOMI_MTK
+            if target_brand != self.active_brand:
+                if self.is_flashing or self.watch_active:
+                    messagebox.showwarning(
+                        "Sedang Aktif",
+                        "Hentikan proses Flash / Watch Mode sebelum berpindah menu Samsung ↔ Redmi.",
+                    )
+                    cur_key = "samsung" if self.active_brand == DeviceBrand.SAMSUNG else "redmi"
+                    self.seg_nav.set_active(cur_key)
+                    return
+                self.active_brand = target_brand
+                self._last_jobs_by_id.clear()
+                self._apply_brand_ui()
+            self.active_page = "devices"
+            self.seg_nav.set_active(key)
+            self.page_title_var.set(
+                "Samsung Root — Devices & Flash" if key == "samsung" else "Redmi 12C Root — Devices & Flash"
+            )
+            self.page_firmware.pack_forget()
+            self.page_guide.pack_forget()
+            self.page_logs.pack_forget()
+            self.page_devices.pack(fill="both", expand=True)
+            return
+
         self.active_page = key
         self.seg_nav.set_active(key)
-        self.page_title_var.set({"devices": "Devices & Flash", "firmware": "Firmware Repository", "logs": "Activity Logs"}.get(key, key))
         self.page_devices.pack_forget()
         self.page_firmware.pack_forget()
+        self.page_guide.pack_forget()
         self.page_logs.pack_forget()
 
-        if key == "devices":
-            self.page_devices.pack(fill="both", expand=True)
-        elif key == "firmware":
+        if key == "firmware":
+            brand_lbl = "Samsung" if self.active_brand == DeviceBrand.SAMSUNG else "Redmi 12C"
+            self.page_title_var.set(f"Firmware Repository — {brand_lbl}")
+            self._refresh_firmware_tab()
             self.page_firmware.pack(fill="both", expand=True)
+        elif key == "guide":
+            guide = get_root_guide(self.active_brand)
+            self.guide_brand_nav.set_active(guide.key)
+            self._render_guide_brand(self.active_brand)
+            self.page_guide.pack(fill="both", expand=True)
         elif key == "logs":
+            self.page_title_var.set("Activity Logs")
             self.page_logs.pack(fill="both", expand=True)
 
     # ------------------------------------------------------------------
@@ -2160,6 +2374,350 @@ class OneClickRootGUI:
         self.log_text.tag_configure("err", foreground="#b91c1c")
         self.log_text.tag_configure("info", foreground="#1e293b")
 
+    def _build_guide_page(self, parent: tk.Frame) -> None:
+        self._guide_brand: DeviceBrand = self.active_brand
+        self._guide_wrap_labels: list[tuple[tk.Label, int]] = []
+
+        top_bar = tk.Frame(parent, bg=BG_GLASS_BODY)
+        top_bar.pack(fill="x", pady=(0, self._s(10)))
+
+        self.guide_brand_nav = GlassSegmentedNav(
+            top_bar,
+            items=[
+                ("samsung", ICO_PHONE, "Samsung Galaxy A04"),
+                ("redmi", ICO_BOLT, "Redmi 12C (earth)"),
+            ],
+            on_select=self._on_guide_brand_selected,
+            scale_fn=self._s,
+            icon_family=self.icon_family,
+            text_family=self.text_family,
+            outer_bg=BG_GLASS_BODY,
+        )
+        self.guide_brand_nav.pack(side="left")
+
+        GlassButton(
+            top_bar,
+            text="Buka Folder Firmware",
+            icon=ICO_FOLDER,
+            command=self.on_open_firmware_dir,
+            theme=THEME_NEUTRAL,
+            scale_fn=self._s,
+            icon_family=self.icon_family,
+            text_family=self.text_family,
+            height=30,
+        ).pack(side="right")
+
+        self.btn_guide_diag = GlassButton(
+            top_bar,
+            text="Cek Bentrok Port",
+            icon=ICO_TOOLS,
+            command=self._on_guide_diag_clicked,
+            theme=THEME_BLUE,
+            scale_fn=self._s,
+            icon_family=self.icon_family,
+            text_family=self.text_family,
+            height=30,
+        )
+        self.btn_guide_diag.pack(side="right", padx=(0, self._s(8)))
+
+        scroll_wrap = tk.Frame(parent, bg=BG_GLASS_DEEP, highlightthickness=1, highlightbackground="#d3dbe7")
+        scroll_wrap.pack(fill="both", expand=True)
+        scroll_wrap.rowconfigure(0, weight=1)
+        scroll_wrap.columnconfigure(0, weight=1)
+
+        self.guide_canvas = tk.Canvas(scroll_wrap, bg=BG_GLASS_DEEP, highlightthickness=0, bd=0)
+        guide_scroll = ttk.Scrollbar(scroll_wrap, orient="vertical", command=self.guide_canvas.yview)
+        self.guide_canvas.configure(yscrollcommand=guide_scroll.set)
+        self.guide_canvas.grid(row=0, column=0, sticky="nsew")
+        guide_scroll.grid(row=0, column=1, sticky="ns")
+
+        self.guide_inner = tk.Frame(self.guide_canvas, bg=BG_GLASS_DEEP, padx=self._s(14), pady=self._s(12))
+        self._guide_win_id = self.guide_canvas.create_window((0, 0), anchor="nw", window=self.guide_inner)
+
+        self.guide_inner.bind(
+            "<Configure>",
+            lambda _e: self.guide_canvas.configure(scrollregion=self.guide_canvas.bbox("all")),
+        )
+        self.guide_canvas.bind("<Configure>", self._on_guide_canvas_configure)
+        self.guide_canvas.bind("<Enter>", self._bind_guide_mousewheel)
+        self.guide_canvas.bind("<Leave>", self._unbind_guide_mousewheel)
+
+        self._render_guide_brand(self.active_brand)
+
+    def _on_guide_canvas_configure(self, event: tk.Event) -> None:  # type: ignore[type-arg]
+        width = max(240, event.width)
+        self.guide_canvas.itemconfigure(self._guide_win_id, width=width)
+        self._update_guide_wraplengths(width)
+
+    def _update_guide_wraplengths(self, canvas_w: int) -> None:
+        alive: list[tuple[tk.Label, int]] = []
+        for lbl, margin in self._guide_wrap_labels:
+            if lbl.winfo_exists():
+                lbl.configure(wraplength=max(180, canvas_w - margin))
+                alive.append((lbl, margin))
+        self._guide_wrap_labels = alive
+
+    def _on_guide_mousewheel(self, event: tk.Event) -> None:  # type: ignore[type-arg]
+        delta = getattr(event, "delta", 0)
+        if delta:
+            self.guide_canvas.yview_scroll(int(-1 * (delta / 120)), "units")
+
+    def _bind_guide_mousewheel(self, _event: object = None) -> None:
+        self.root.bind_all("<MouseWheel>", self._on_guide_mousewheel)
+
+    def _unbind_guide_mousewheel(self, _event: object = None) -> None:
+        self.root.unbind_all("<MouseWheel>")
+
+    def _on_guide_brand_selected(self, key: str) -> None:
+        brand = DeviceBrand.SAMSUNG if key == "samsung" else DeviceBrand.XIAOMI_MTK
+        self._render_guide_brand(brand)
+
+    def _on_guide_diag_clicked(self) -> None:
+        if self._guide_brand == DeviceBrand.XIAOMI_MTK:
+            self.on_check_mtk_drivers_clicked()
+        else:
+            self.on_check_conflicts_clicked()
+
+    def _track_guide_label(self, lbl: tk.Label, margin_px: int) -> tk.Label:
+        self._guide_wrap_labels.append((lbl, margin_px))
+        return lbl
+
+    def _render_guide_brand(self, brand: DeviceBrand) -> None:
+        guide: PhoneRootGuide = get_root_guide(brand)
+        self._guide_brand = guide.brand
+        self._guide_wrap_labels.clear()
+
+        if self.active_page == "guide":
+            self.page_title_var.set(guide.title)
+
+        if guide.brand == DeviceBrand.XIAOMI_MTK:
+            self.btn_guide_diag.set_appearance(text="Cek Driver MTK/UsbDk", theme=THEME_AMETHYST)
+        else:
+            self.btn_guide_diag.set_appearance(text="Cek Bentrok Port", theme=THEME_BLUE)
+
+        for child in self.guide_inner.winfo_children():
+            child.destroy()
+
+        canvas_w = max(self.guide_canvas.winfo_width(), self._s(760))
+        gap_card = self._s(10)
+
+        # 1. Warning / Info Callout Banner
+        is_samsung = guide.brand == DeviceBrand.SAMSUNG
+        banner_bg = "#fffbeb" if is_samsung else "#eff6ff"
+        banner_bar = "#f59e0b" if is_samsung else "#2563eb"
+        banner_fg = "#92400e" if is_samsung else "#1e40af"
+        banner_border = "#fcd34d" if is_samsung else "#93c5fd"
+
+        banner = tk.Frame(
+            self.guide_inner,
+            bg=banner_bg,
+            highlightthickness=1,
+            highlightbackground=banner_border,
+        )
+        banner.pack(fill="x", pady=(0, gap_card))
+        tk.Frame(banner, bg=banner_bar, width=self._s(5)).pack(side="left", fill="y")
+        banner_body = tk.Frame(banner, bg=banner_bg, padx=self._s(12), pady=self._s(10))
+        banner_body.pack(side="left", fill="x", expand=True)
+        tk.Label(
+            banner_body,
+            text=ICO_INFO,
+            bg=banner_bg,
+            fg=banner_bar,
+            font=(self.icon_family, 12),
+        ).pack(side="left", anchor="n", padx=(0, self._s(9)))
+        warn_lbl = tk.Label(
+            banner_body,
+            text=guide.warning,
+            bg=banner_bg,
+            fg=banner_fg,
+            font=(self.text_family, 9, "bold"),
+            justify="left",
+            anchor="w",
+        )
+        warn_lbl.pack(side="left", fill="x", expand=True)
+        self._track_guide_label(warn_lbl, self._s(104))
+
+        # 2. Quick Specs Grid Card
+        specs_card = tk.Frame(
+            self.guide_inner,
+            bg="#ffffff",
+            highlightthickness=1,
+            highlightbackground=BORDER_SUBTLE,
+            padx=self._s(14),
+            pady=self._s(11),
+        )
+        specs_card.pack(fill="x", pady=(0, gap_card))
+        tk.Label(
+            specs_card,
+            text="Ringkasan Cepat",
+            bg="#ffffff",
+            fg=FG_PRIMARY,
+            font=(self.display_family, 10, "bold"),
+        ).pack(anchor="w", pady=(0, self._s(6)))
+
+        grid = tk.Frame(specs_card, bg="#ffffff")
+        grid.pack(fill="x")
+        grid.columnconfigure(0, weight=1, uniform="gspec")
+        grid.columnconfigure(1, weight=1, uniform="gspec")
+        for idx, spec in enumerate(guide.specs):
+            r, c = divmod(idx, 2)
+            cell = tk.Frame(grid, bg="#f8fafc", highlightthickness=1, highlightbackground="#e2e8f0", padx=self._s(10), pady=self._s(6))
+            cell.grid(row=r, column=c, sticky="ew", padx=(0 if c == 0 else self._s(5), self._s(5) if c == 0 else 0), pady=self._s(3))
+            tk.Label(cell, text=spec.label, bg="#f8fafc", fg=FG_MUTED, font=(self.text_family, 8)).pack(anchor="w")
+            val_lbl = tk.Label(
+                cell,
+                text=spec.value,
+                bg="#f8fafc",
+                fg=FG_PRIMARY,
+                font=(self.text_family, 9, "bold"),
+                justify="left",
+                anchor="w",
+            )
+            val_lbl.pack(anchor="w", fill="x")
+            self._track_guide_label(val_lbl, canvas_w // 2 + self._s(70))
+
+        # 3. Step-by-Step Phase Cards
+        for phase in guide.phases:
+            card = tk.Frame(
+                self.guide_inner,
+                bg="#ffffff",
+                highlightthickness=1,
+                highlightbackground=BORDER_SUBTLE,
+                padx=self._s(14),
+                pady=self._s(12),
+            )
+            card.pack(fill="x", pady=(0, gap_card))
+
+            hdr = tk.Frame(card, bg="#ffffff")
+            hdr.pack(fill="x", pady=(0, self._s(8)))
+
+            badge_sz = self._s(26)
+            num_badge = tk.Canvas(hdr, width=badge_sz, height=badge_sz, bg="#ffffff", highlightthickness=0, bd=0)
+            num_badge.pack(side="left", padx=(0, self._s(10)))
+            num_badge.create_oval(1, 1, badge_sz - 1, badge_sz - 1, fill=phase.badge_color, outline="")
+            num_badge.create_text(
+                badge_sz // 2,
+                badge_sz // 2,
+                text=phase.number,
+                fill="#ffffff",
+                font=(self.text_family, 9, "bold"),
+            )
+
+            tk.Label(
+                hdr,
+                text=phase.title,
+                bg="#ffffff",
+                fg=FG_PRIMARY,
+                font=(self.display_family, 10, "bold"),
+            ).pack(side="left")
+
+            tk.Label(
+                hdr,
+                text=f"  {phase.badge}  ",
+                bg=phase.badge_color,
+                fg="#ffffff",
+                font=(self.text_family, 7, "bold"),
+                pady=self._s(2),
+            ).pack(side="right")
+
+            for step in phase.steps:
+                srow = tk.Frame(card, bg="#ffffff")
+                srow.pack(fill="x", pady=(0, self._s(5)), padx=(self._s(4), 0))
+                tk.Label(
+                    srow,
+                    text="•",
+                    bg="#ffffff",
+                    fg=phase.badge_color,
+                    font=(self.text_family, 11, "bold"),
+                ).pack(side="left", anchor="n", padx=(0, self._s(7)))
+                scol = tk.Frame(srow, bg="#ffffff")
+                scol.pack(side="left", fill="x", expand=True)
+                lead_lbl = tk.Label(
+                    scol,
+                    text=step.lead,
+                    bg="#ffffff",
+                    fg=FG_PRIMARY,
+                    font=(self.text_family, 9, "bold"),
+                    justify="left",
+                    anchor="w",
+                )
+                lead_lbl.pack(anchor="w")
+                det_lbl = tk.Label(
+                    scol,
+                    text=step.detail,
+                    bg="#ffffff",
+                    fg=FG_SECONDARY,
+                    font=(self.text_family, 9),
+                    justify="left",
+                    anchor="w",
+                )
+                det_lbl.pack(anchor="w", fill="x")
+                self._track_guide_label(det_lbl, self._s(106))
+
+            if phase.note:
+                note_lbl = tk.Label(
+                    card,
+                    text=phase.note,
+                    bg="#f8fafc",
+                    fg=FG_MUTED,
+                    font=(self.text_family, 8, "italic"),
+                    justify="left",
+                    anchor="w",
+                    padx=self._s(8),
+                    pady=self._s(5),
+                )
+                note_lbl.pack(fill="x", pady=(self._s(4), 0))
+                self._track_guide_label(note_lbl, self._s(96))
+
+        # 4. Troubleshooting Card
+        ts_card = tk.Frame(
+            self.guide_inner,
+            bg="#ffffff",
+            highlightthickness=1,
+            highlightbackground=BORDER_SUBTLE,
+            padx=self._s(14),
+            pady=self._s(12),
+        )
+        ts_card.pack(fill="x", pady=(0, self._s(4)))
+        tk.Label(
+            ts_card,
+            text="Troubleshooting Cepat",
+            bg="#ffffff",
+            fg=FG_PRIMARY,
+            font=(self.display_family, 10, "bold"),
+        ).pack(anchor="w", pady=(0, self._s(8)))
+
+        for item in guide.troubleshooting:
+            trow = tk.Frame(ts_card, bg="#f8fafc", highlightthickness=1, highlightbackground="#e2e8f0", padx=self._s(10), pady=self._s(7))
+            trow.pack(fill="x", pady=(0, self._s(5)))
+            prob_lbl = tk.Label(
+                trow,
+                text=f"▸ {item.problem}",
+                bg="#f8fafc",
+                fg="#b45309",
+                font=(self.text_family, 9, "bold"),
+                justify="left",
+                anchor="w",
+            )
+            prob_lbl.pack(anchor="w", fill="x")
+            sol_lbl = tk.Label(
+                trow,
+                text=item.solution,
+                bg="#f8fafc",
+                fg=FG_SECONDARY,
+                font=(self.text_family, 9),
+                justify="left",
+                anchor="w",
+            )
+            sol_lbl.pack(anchor="w", fill="x", padx=(self._s(12), 0))
+            self._track_guide_label(prob_lbl, self._s(104))
+            self._track_guide_label(sol_lbl, self._s(116))
+
+        self._update_guide_wraplengths(canvas_w)
+        self.guide_inner.update_idletasks()
+        self.guide_canvas.configure(scrollregion=self.guide_canvas.bbox("all"))
+        self.guide_canvas.yview_moveto(0.0)
+
     # ------------------------------------------------------------------
     # Helpers & Formatting
     # ------------------------------------------------------------------
@@ -2255,6 +2813,38 @@ class OneClickRootGUI:
         for item in self.fw_tree.get_children():
             self.fw_tree.delete(item)
 
+        if self.active_brand == DeviceBrand.XIAOMI_MTK:
+            earth_list = self.fw_mgr.list_earth_firmware()
+            for idx, efw in enumerate(earth_list):
+                stripe = "even" if idx % 2 == 0 else "odd"
+                self.fw_tree.insert(
+                    "",
+                    "end",
+                    values=(
+                        efw.model,
+                        efw.os_incremental,
+                        efw.lk_patched_path.name if efw.lk_patched_path else "-",
+                        efw.boot_magisk_path.name if efw.boot_magisk_path else "-",
+                        efw.stock_boot_path.name if efw.stock_boot_path else "-",
+                        efw.preloader_path.name if efw.preloader_path else "-",
+                        efw.vbmeta_disabled_path.name if efw.vbmeta_disabled_path else "-",
+                        efw.stock_vbmeta_path.name if efw.stock_vbmeta_path else "-",
+                    ),
+                    tags=(stripe,),
+                )
+            val_txt = f"{len(earth_list)} Cache Ready" if earth_list else "Auto-Dump"
+            mode_txt = "Stock/Rescue" if self.cfg.flashing.ap_mode == "stock" else "Root (Magisk)"
+            self.card_fw.set_values(val_txt, "MTK BROM • Fastboot")
+            self.fw_warn_lbl.configure(
+                fg="#047857" if earth_list else "#b45309",
+                text=(
+                    f"Mode Aktif: Redmi 12C ({mode_txt})  |  {len(earth_list)} cache firmware siap dipakai (Fast Root)."
+                    if earth_list
+                    else f"Mode Aktif: Redmi 12C ({mode_txt})  |  Belum ada cache — akan Auto-Dump saat flash pertama."
+                ),
+            )
+            return
+
         available = self.fw_mgr.list_available()
         for idx, fw in enumerate(available):
             stripe = "even" if idx % 2 == 0 else "odd"
@@ -2274,30 +2864,10 @@ class OneClickRootGUI:
                 tags=(stripe,),
             )
 
-        earth_list = self.fw_mgr.list_earth_firmware()
-        for idx, efw in enumerate(earth_list):
-            stripe = "even" if (len(available) + idx) % 2 == 0 else "odd"
-            self.fw_tree.insert(
-                "",
-                "end",
-                values=(
-                    efw.model,
-                    efw.os_incremental,
-                    efw.lk_patched_path.name if efw.lk_patched_path else "-",
-                    efw.boot_magisk_path.name if efw.boot_magisk_path else "-",
-                    efw.stock_boot_path.name if efw.stock_boot_path else "-",
-                    efw.preloader_path.name if efw.preloader_path else "-",
-                    efw.vbmeta_disabled_path.name if efw.vbmeta_disabled_path else "-",
-                    efw.stock_vbmeta_path.name if efw.stock_vbmeta_path else "-",
-                ),
-                tags=(stripe,),
-            )
-
         mode_summary = self._format_fw_mode_summary()
-        total_n = len(available) + len(earth_list)
         val_txt = (
-            f"{total_n} FW Ready"
-            if total_n
+            f"{len(available)} BIT Ready"
+            if available
             else ("Custom AP" if self.cfg.flashing.ap_mode == "custom" and self.cfg.flashing.custom_ap_path else "0 BIT Ready")
         )
         self.card_fw.set_values(val_txt, mode_summary)
@@ -2333,9 +2903,19 @@ class OneClickRootGUI:
             self.btn_retry.set_appearance(text="Retry Failed")
             self.btn_retry.configure(state="disabled")
 
-    def _render_scanned_devices(self, devices: list[DeviceInfo], *, reset_selection: bool = True) -> None:
-        self.devices = devices
-        valid_ids = {d.device_id for d in devices}
+    def _render_scanned_devices(
+        self,
+        devices: list[DeviceInfo],
+        *,
+        reset_selection: bool = True,
+        update_all: bool = True,
+    ) -> None:
+        if update_all:
+            self.all_devices = list(devices)
+        visible = [d for d in self.all_devices if d.brand == self.active_brand]
+        other_n = len(self.all_devices) - len(visible)
+        self.devices = visible
+        valid_ids = {d.device_id for d in visible}
         if reset_selection:
             self.selected_ids = set(valid_ids)
         else:
@@ -2344,28 +2924,49 @@ class OneClickRootGUI:
         for item in self.dev_tree.get_children():
             self.dev_tree.delete(item)
 
-        unlocked_n = sum(1 for d in devices if d.bootloader_status == BootloaderStatus.UNLOCKED)
-        locked_n = sum(1 for d in devices if d.bootloader_status == BootloaderStatus.LOCKED)
-        unknown_n = max(0, len(devices) - unlocked_n - locked_n)
-        rooted_n = sum(1 for d in devices if d.root_status == RootStatus.ROOTED)
-        app_n = sum(1 for d in devices if d.magisk_app_status == MagiskAppStatus.INSTALLED)
-        adb_n = sum(1 for d in devices if d.mode == DeviceMode.ADB_NORMAL)
-        dl_n = sum(1 for d in devices if d.mode == DeviceMode.DOWNLOAD_MODE)
+        unlocked_n = sum(1 for d in visible if d.bootloader_status == BootloaderStatus.UNLOCKED)
+        locked_n = sum(1 for d in visible if d.bootloader_status == BootloaderStatus.LOCKED)
+        unknown_n = max(0, len(visible) - unlocked_n - locked_n)
+        rooted_n = sum(1 for d in visible if d.root_status == RootStatus.ROOTED)
+        app_n = sum(1 for d in visible if d.magisk_app_status == MagiskAppStatus.INSTALLED)
+        adb_n = sum(1 for d in visible if d.mode == DeviceMode.ADB_NORMAL)
+        dl_n = sum(1 for d in visible if d.mode == DeviceMode.DOWNLOAD_MODE)
+        fb_n = sum(1 for d in visible if d.mode == DeviceMode.FASTBOOT_MODE)
+        brom_n = sum(1 for d in visible if d.mode == DeviceMode.MTK_BROM_PRELOADER)
 
-        self.card_devices.set_values(
-            f"{len(devices)} Device",
-            f"{adb_n} ADB  •  {dl_n} Download" if devices else "Menunggu scan USB Hub",
-        )
+        if self.active_brand == DeviceBrand.XIAOMI_MTK:
+            base_sub = f"{adb_n} ADB  •  {fb_n} Fastboot  •  {brom_n} BROM" if visible else "Menunggu HP Redmi 12C"
+            extra_sub = f" • +{other_n} Samsung" if other_n > 0 else ""
+            self.card_devices.set_values(f"{len(visible)} Device", base_sub + extra_sub)
+            self.card_root.set_values(f"{rooted_n} Rooted", f"{app_n} Magisk aktif")
+            if not visible and other_n > 0:
+                self.detail_var.set(
+                    f"Terdeteksi {other_n} HP Samsung — klik menu 'Samsung Root' di sidebar kiri."
+                )
+        else:
+            base_sub = f"{adb_n} ADB  •  {dl_n} Download" if visible else "Menunggu scan USB Hub"
+            extra_sub = f" • +{other_n} Redmi" if other_n > 0 else ""
+            self.card_devices.set_values(f"{len(visible)} Device", base_sub + extra_sub)
+            self.card_root.set_values(f"{rooted_n} Rooted", f"{app_n} Kitsune Mask aktif")
+            if not visible and other_n > 0:
+                self.detail_var.set(
+                    f"Terdeteksi {other_n} HP Redmi 12C — klik menu 'Redmi 12C Root' di sidebar kiri."
+                )
         self.card_bl.set_values(f"{unlocked_n} Unlocked", f"{locked_n} Locked  •  {unknown_n} Unknown")
-        self.card_root.set_values(f"{rooted_n} Rooted", f"{app_n} Kitsune Mask aktif")
 
         self.cfg.flashing.quick_root_only = bool(self.quick_root_var.get())
 
-        for idx, dev in enumerate(devices):
+        for idx, dev in enumerate(visible):
             stripe = "even" if idx % 2 == 0 else "odd"
             if dev.brand == DeviceBrand.XIAOMI_MTK:
                 efw = self.fw_mgr.match_earth_firmware(dev.os_incremental)
-                if efw and efw.has_fast_root_set:
+                is_stock = self.cfg.flashing.ap_mode == "stock"
+                if is_stock:
+                    fw_str = f"STOCK ({efw.os_incremental[:10]})" if efw else "STOCK"
+                    status_str = "READY"
+                    tag = "unknown"
+                    msg = "Stock/Rescue (Unroot) -> Fastboot"
+                elif efw and efw.has_fast_root_set:
                     fw_str = f"CACHE ({efw.os_incremental[:10]})"
                     status_str = "READY"
                     tag = "unlocked" if dev.bootloader_status == BootloaderStatus.UNLOCKED else "unknown"
@@ -2390,12 +2991,12 @@ class OneClickRootGUI:
                         dev.display_serial,
                         self._format_mode_text(dev),
                         dev.model or "REDMI-12C-EARTH",
-                        dev.os_incremental or "earth",
-                        dev.os_incremental or f"Slot _{dev.active_slot}",
+                        dev.os_incremental or "-",
+                        f"_{dev.active_slot}",
                         self._format_bl_text(dev),
                         self._format_root_text(dev),
                         self._format_app_text(dev),
-                        f"_{dev.active_slot}",
+                        dev.codename or "earth",
                         fw_str,
                         status_str,
                         "0.0%",
@@ -2485,23 +3086,42 @@ class OneClickRootGUI:
                 tag = "locked" if dev.bootloader_status == BootloaderStatus.LOCKED else "unknown"
 
             chk = "☑" if dev.device_id in self.selected_ids else "☐"
-            vals = (
-                chk,
-                dev.display_port,
-                dev.display_serial,
-                dev.mode.value,
-                dev.model or "?",
-                dev.bootloader or "?",
-                dev.bit_char or "?",
-                self._format_bl_text(dev),
-                self._format_root_text(dev),
-                self._format_app_text(dev),
-                dev.csc or "-",
-                fw_str,
-                job.status.value,
-                f"{job.progress:5.1f}%",
-                job.message,
-            )
+            if dev.brand == DeviceBrand.XIAOMI_MTK:
+                vals = (
+                    chk,
+                    dev.display_port,
+                    dev.display_serial,
+                    self._format_mode_text(dev),
+                    dev.model or "REDMI-12C-EARTH",
+                    dev.os_incremental or "-",
+                    f"_{dev.active_slot}",
+                    self._format_bl_text(dev),
+                    self._format_root_text(dev),
+                    self._format_app_text(dev),
+                    dev.codename or "earth",
+                    "EARTH",
+                    job.status.value,
+                    f"{job.progress:5.1f}%",
+                    job.message,
+                )
+            else:
+                vals = (
+                    chk,
+                    dev.display_port,
+                    dev.display_serial,
+                    dev.mode.value,
+                    dev.model or "?",
+                    dev.bootloader or "?",
+                    dev.bit_char or "?",
+                    self._format_bl_text(dev),
+                    self._format_root_text(dev),
+                    self._format_app_text(dev),
+                    dev.csc or "-",
+                    fw_str,
+                    job.status.value,
+                    f"{job.progress:5.1f}%",
+                    job.message,
+                )
             if self.dev_tree.exists(dev.device_id):
                 self.dev_tree.item(dev.device_id, values=vals, tags=(stripe, tag))
             else:
@@ -2601,8 +3221,13 @@ class OneClickRootGUI:
             command=lambda t=targets: [self._toggle_device_check(d.device_id) for d in t],
         )
         self._ctx_menu.add_separator()
+        reboot_dl_lbl = (
+            f"  Reboot -> Fastboot Mode ({label_tag})  "
+            if self.active_brand == DeviceBrand.XIAOMI_MTK
+            else f"  Reboot -> Download Mode ({label_tag})  "
+        )
         self._ctx_menu.add_command(
-            label=f"  Reboot -> Download Mode ({label_tag})  ",
+            label=reboot_dl_lbl,
             command=lambda t=targets: self._run_mass_reboot(t, "download"),
         )
         self._ctx_menu.add_command(
@@ -2744,8 +3369,8 @@ class OneClickRootGUI:
     def _on_flash_option_changed(self) -> None:
         self.cfg.flashing.quick_root_only = bool(self.quick_root_var.get())
         self._refresh_firmware_tab()
-        if self.devices and not self.is_flashing:
-            self._render_scanned_devices(self.devices, reset_selection=False)
+        if self.all_devices and not self.is_flashing:
+            self._render_scanned_devices(self.all_devices, reset_selection=False, update_all=False)
 
     # ------------------------------------------------------------------
     # Button & Tool Actions
@@ -2753,8 +3378,8 @@ class OneClickRootGUI:
     def on_reload_firmware(self) -> None:
         self.fw_mgr.reload()
         self._refresh_firmware_tab()
-        if self.devices and not self.is_flashing:
-            self._render_scanned_devices(self.devices, reset_selection=False)
+        if self.all_devices and not self.is_flashing:
+            self._render_scanned_devices(self.all_devices, reset_selection=False, update_all=False)
         self._log("Repository firmware berhasil di-reload.")
 
     @staticmethod
@@ -3300,7 +3925,7 @@ class OneClickRootGUI:
     def on_simulate_clicked(self) -> None:
         if self.is_flashing:
             return
-        self._switch_page("devices")
+        self._switch_page("samsung")
         sim_devs = build_simulated_devices()
         self._last_jobs_by_id.clear()
         self._render_scanned_devices(sim_devs)
@@ -3322,10 +3947,34 @@ class OneClickRootGUI:
     def _confirm_and_flash(self, targets: list[DeviceInfo], *, preserve_previous_jobs: bool = False) -> None:
         if self.is_flashing:
             return
+        if self.active_brand == DeviceBrand.XIAOMI_MTK:
+            backend_name = (
+                "dry_run"
+                if self.redmi_dry_run_var.get()
+                else ("loke_serial" if self.backend_var.get() == "dry_run" else self.backend_var.get())
+            )
+            if backend_name != "dry_run":
+                if not self._show_mtk_driver_preflight_dialog(require_confirm=True):
+                    return
+                mode_desc = (
+                    "Unroot (Stock / Rescue)"
+                    if self.cfg.flashing.ap_mode == "stock"
+                    else "Root (Magisk)"
+                )
+                ok = messagebox.askyesno(
+                    "Konfirmasi Flash Redmi 12C",
+                    f"Mulai flash pada {len(targets)} HP Redmi 12C terpilih?\n\n"
+                    f"• Mode : {mode_desc}\n"
+                    "• Alur : MTK BROM Bypass UBL + Fastboot\n"
+                    "• Pastiin driver UsbDk & MTK USB sudah terinstall",
+                )
+                if not ok:
+                    return
+            self._switch_page("redmi")
+            self._start_orchestrator(targets, backend_override=backend_name, preserve_previous_jobs=preserve_previous_jobs)
+            return
+
         backend_name = self.backend_var.get()
-        if backend_name != "dry_run" and any(d.brand == DeviceBrand.XIAOMI_MTK for d in targets):
-            if not self._show_mtk_driver_preflight_dialog(require_confirm=True):
-                return
         if backend_name != "dry_run":
             conflicts = detect_conflicting_flasher_apps()
             conflict_note = (
@@ -3377,7 +4026,7 @@ class OneClickRootGUI:
             if not ok:
                 return
 
-        self._switch_page("devices")
+        self._switch_page("samsung")
         self._start_orchestrator(targets, backend_override=backend_name, preserve_previous_jobs=preserve_previous_jobs)
 
     def on_retry_failed_clicked(self) -> None:
@@ -3496,6 +4145,8 @@ class OneClickRootGUI:
         while self.watch_active and self.orch is not None:
             try:
                 for dev in self.detector.scan_all():
+                    if dev.brand != self.active_brand:
+                        continue
                     self._ui_queue.put(("auto_select", dev.device_id))
                     orch = self.orch
                     if orch is not None and self.watch_active:
@@ -3535,7 +4186,7 @@ class OneClickRootGUI:
             elif kind == "apk_done":
                 self.btn_tools.configure(state="normal")
                 self._set_status("IDLE", "#2563eb")
-                self._render_scanned_devices(self.devices, reset_selection=False)
+                self._render_scanned_devices(self.all_devices, reset_selection=False, update_all=False)
                 if isinstance(payload, tuple) and len(payload) == 3:
                     ok_n, total_n, apk_name = payload
                     self._log(f"Install '{apk_name}' selesai: {ok_n}/{total_n} HP berhasil.")
@@ -3584,7 +4235,22 @@ class OneClickRootGUI:
         """Automated smoke-test for headless verification of compiled GUI .exe."""
         assert self.auto_kitsune_var.get() is False, "Auto Kitsune must default to OFF"
         devs = build_simulated_devices()
-        self._render_scanned_devices(devs)
+        redmi_sim = DeviceInfo(
+            device_id="fb:REDMI12C01",
+            mode=DeviceMode.FASTBOOT_MODE,
+            model="REDMI-12C-EARTH",
+            codename="earth",
+            os_incremental="V14.0.6.0.TCVIDXM",
+            active_slot="a",
+            brand=DeviceBrand.XIAOMI_MTK,
+            adb_serial="REDMI12C01",
+            serial_number="REDMI12C01",
+            bootloader_status=BootloaderStatus.UNLOCKED,
+            bootloader_detail="unlocked=yes",
+        )
+        self._render_scanned_devices([*devs, redmi_sim])
+        assert self.active_brand == DeviceBrand.SAMSUNG
+        assert len(self.devices) == len(devs), f"Expected {len(devs)} Samsung devices, got {len(self.devices)}"
         assert len(self.selected_ids) == len(devs)
         self._toggle_device_check(devs[0].device_id)
         assert len(self.selected_ids) == len(devs) - 1
@@ -3596,6 +4262,20 @@ class OneClickRootGUI:
         assert self.cfg.flashing.csc_mode == "csc"
         self._reset_ap_csc_defaults()
         assert self.cfg.flashing.ap_mode == "root" and self.cfg.flashing.csc_mode == "home_csc"
+
+        self._switch_page("redmi")
+        assert self.active_brand == DeviceBrand.XIAOMI_MTK
+        assert len(self.devices) == 1 and self.devices[0].device_id == "fb:REDMI12C01"
+        self._on_redmi_mode_selected(REDMI_OPT_STOCK)
+        assert self.cfg.flashing.ap_mode == "stock"
+        self._on_redmi_mode_selected(REDMI_OPT_ROOT)
+        assert self.cfg.flashing.ap_mode == "root"
+
+        self._switch_page("firmware")
+        self._switch_page("logs")
+        self._switch_page("samsung")
+        assert self.active_brand == DeviceBrand.SAMSUNG
+        assert len(self.devices) == len(devs)
         self.root.update_idletasks()
         self.root.after(300, self.on_close)
 

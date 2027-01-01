@@ -2,7 +2,18 @@
 
 # Changelog — OneClickRoot
 
-All notable changes to **OneClickRoot (Samsung Galaxy A04 Mass-Root + Auto-BIT + HOME_CSC)** are documented in this file.
+All notable changes to **OneClickRoot (Samsung Galaxy A04 & Xiaomi Redmi 12C Multi-Brand Mass-Root)** are documented in this file.
+
+## [1.8.0] - 2027-01-02
+### Added
+- **Multi-Brand Support: Xiaomi Redmi 12C / POCO C55 (`earth`, MT6768)**: Automated UBL bypass via MTK BROM (`src/earth_lk_tool.py`, `src/backends/mtk_earth_cli.py`, `lk` patch + `cert2` hash rebuild with no 7-day Mi Unlock wait and no data wipe), automatic A/B slot (`_a`/`_b`) detection via ADB/Fastboot, Universal auto-dump/patch + build auto-cache (`firmware/REDMI-12C-EARTH/<build_id>/`) for Fast Path flashing, and Unroot/Stock restore from `logs/backups/<serial>/backup/`.
+- **Split Sidebar Menus for Samsung & Redmi 12C**: Separate `Samsung Root` and `Redmi 12C Root` menus with brand-specific control bars, table columns, Firmware Repo headers, and `Reboot ▾` / `ADB & Tools ▾` actions.
+- **In-App Rooting Guide Page (`Panduan Root`)**: Added an end-to-end per-device guide (`src/root_guides.py` + `src/gui.py`) with quick specs, warning/info banner, 5 step-by-step phases, context-aware driver/conflict check button, and quick troubleshooting.
+- **Brand-Aware Magisk APK & MTK/UsbDk Driver Preflight**: Added `Magisk: Auto (Brand)` selector (`27.2-kitsune-4-magisk.apk` for Samsung, `Magisk-v31.1.apk` for Redmi 12C, or manual `tools/*.apk`) plus `Cek & Install Driver MTK / UsbDk (Redmi 12C)` dialog.
+- **Linux Packaging & CLI (`src/cli.py`, `.deb`)**: Refactored CLI entrypoint into `src/cli.py`, added `pyproject.toml`, Debian package build script (`packaging/linux/build_deb.sh`), and CI workflow `.github/workflows/linux-package.yml`.
+
+### Changed
+- **Documentation & Binary**: Updated `README.md`, `README.en.md`, `CHANGELOG.md`, `CHANGELOG.en.md`, and `OneClickRoot.exe` to match the Multi-Brand workflow and in-app rooting guides.
 
 ## [1.7.0] - 2026-12-17
 ### Changed
