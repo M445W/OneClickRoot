@@ -4,6 +4,10 @@
 
 All notable changes to **OneClickRoot (Samsung Galaxy A04 & Xiaomi Redmi 12C Multi-Brand Mass-Root)** are documented in this file.
 
+## [Unreleased]
+### Fixed
+- **Redmi 12C Unroot Stuck at 80% (`Waiting for BROM`)**: Removed the blocking BROM wait step for restoring `lk_a` after flashing stock `vbmeta` & `boot` in Fastboot mode (`src/backends/mtk_earth_cli.py`). Unroot now runs `fastboot reboot` directly into stock Android without hanging at 80%, and updated the matching guide text in `src/root_guides.py`.
+
 ## [1.8.0] - 2027-01-02
 ### Added
 - **Multi-Brand Support: Xiaomi Redmi 12C / POCO C55 (`earth`, MT6768)**: Automated UBL bypass via MTK BROM (`src/earth_lk_tool.py`, `src/backends/mtk_earth_cli.py`, `lk` patch + `cert2` hash rebuild with no 7-day Mi Unlock wait and no data wipe), automatic A/B slot (`_a`/`_b`) detection via ADB/Fastboot, Universal auto-dump/patch + build auto-cache (`firmware/REDMI-12C-EARTH/<build_id>/`) for Fast Path flashing, and Unroot/Stock restore from `logs/backups/<serial>/backup/`.

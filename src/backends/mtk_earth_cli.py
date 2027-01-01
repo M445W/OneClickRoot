@@ -258,7 +258,7 @@ class MtkEarthBackend(FlashBackend):
         preferred_serial = device.adb_serial or ""
 
         # --------------------------------------------------------------
-        # Mode Stock / Rescue (restore stock boot, vbmeta, and optional lk)
+        # Mode Stock / Rescue (restore stock boot & vbmeta via Fastboot)
         # --------------------------------------------------------------
         if self.config.flashing.ap_mode == "stock":
             return self._flash_stock_rescue(
@@ -330,12 +330,6 @@ class MtkEarthBackend(FlashBackend):
         stock_vbmeta = backup_dir / f"vbmeta_{slot}.img"
         if not stock_vbmeta.is_file() and earth_fw and earth_fw.stock_vbmeta_path:
             stock_vbmeta = earth_fw.stock_vbmeta_path
-        stock_lk = backup_dir / "stock_lk.img"
-        if not stock_lk.is_file() and earth_fw and earth_fw.stock_lk_path:
-            stock_lk = earth_fw.stock_lk_path
-        preloader = backup_dir / "preloader_earth.bin"
-        if not preloader.is_file() and earth_fw and earth_fw.preloader_path:
-            preloader = earth_fw.preloader_path
 
         self._ensure_nonempty_file(stock_boot, f"stock boot_{slot}.img")
         self._ensure_nonempty_file(stock_vbmeta, f"stock vbmeta_{slot}.img")
@@ -357,20 +351,10 @@ class MtkEarthBackend(FlashBackend):
         if rc != 0:
             raise FlashError(f"Restore boot_{slot} gagal: {err or out}")
 
-        mtk_py, mtk_script = self.config.resolve_mtkclient()
-        if stock_lk.is_file() and mtk_py and mtk_script and preloader.is_file():
-            on_progress(80.0, f"Menunggu BROM untuk restore stock lk_{slot} (tahan Vol+ & Vol-)...")
-            with _BROM_LOCK:
-                self._check_cancel(cancel_event)
-                self._run_mtk(
-                    mtk_py,
-                    mtk_script,
-                    ["w", f"lk_{slot}", str(stock_lk), "--preloader", str(preloader)],
-                    cwd=work_dir,
-                )
-        else:
-            on_progress(90.0, "Fastboot reboot ke Android stock...")
-            self._run_cmd([fastboot_bin, "-s", fb_serial, "reboot"], timeout=15)
+        on_progress(90.0, "Fastboot reboot ke Android stock...")
+        rc, out, err = self._run_cmd([fastboot_bin, "-s", fb_serial, "reboot"], timeout=15)
+        if rc != 0:
+            raise FlashError(f"Fastboot reboot gagal: {err or out}")
 
         return "Redmi 12C Stock Restored"
 

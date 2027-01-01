@@ -305,7 +305,7 @@ REDMI_12C_GUIDE = PhoneRootGuide(
                 ),
                 GuideStep(
                     "Unroot / Kembali Stock:",
-                    "Ubah opsi ke Mode: Unroot (Stock) → centang HP → klik Flash Ready (restore otomatis vbmeta, boot, dan opsional lk asli dari logs/backups/<serial>/backup/).",
+                    "Ubah opsi ke Mode: Unroot (Stock) → centang HP → klik Flash Ready (restore otomatis vbmeta & boot asli via Fastboot lalu reboot otomatis ke Android stock tanpa perlu masuk BROM).",
                 ),
             ),
         ),
