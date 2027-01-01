@@ -216,10 +216,11 @@ class AppConfig:
         return None, None
 
     def resolve_driver_installers(self) -> dict[str, Path | None]:
-        """Find UsbDk MSI and MTK USB EXE installers inside tools/."""
+        """Find UsbDk MSI, MTK USB EXE, and Samsung USB EXE installers inside tools/."""
         app_dir = get_app_dir()
         usbdk_msi: Path | None = None
         mtk_usb_exe: Path | None = None
+        samsung_usb_exe: Path | None = None
         for folder in (self.tools_dir, app_dir / "tools"):
             if not folder.exists() or not folder.is_dir():
                 continue
@@ -231,7 +232,13 @@ class AppConfig:
                     usbdk_msi = p
                 if mtk_usb_exe is None and "mtk" in low and "usb" in low and low.endswith(".exe"):
                     mtk_usb_exe = p
-        return {"usbdk_msi": usbdk_msi, "mtk_usb_exe": mtk_usb_exe}
+                if samsung_usb_exe is None and "samsung" in low and ("usb" in low or "driver" in low) and low.endswith(".exe"):
+                    samsung_usb_exe = p
+        return {
+            "usbdk_msi": usbdk_msi,
+            "mtk_usb_exe": mtk_usb_exe,
+            "samsung_usb_exe": samsung_usb_exe,
+        }
 
 
 def _xdg_config_dir() -> Path:

@@ -582,6 +582,36 @@ class HybridDetector:
             "ready_for_brom": bool(usbdk_ok and mtk_driver_ok and mtk_py and mtk_script),
         }
 
+    def check_samsung_environment(self) -> dict[str, object]:
+        """Check Samsung Android USB Driver, adb.exe, lz4.exe, and optional local installer."""
+        samsung_driver_ok = True
+        if sys.platform == "win32":
+            try:
+                p_drv = subprocess.run(
+                    ["pnputil", "/enum-drivers"],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                    creationflags=_NO_WINDOW,
+                )
+                drv_txt = (p_drv.stdout or "").lower()
+                samsung_driver_ok = any(k in drv_txt for k in ("ssud", "samsung electronics", "samsung mobile"))
+            except (OSError, subprocess.SubprocessError):
+                samsung_driver_ok = False
+
+        adb_path = self.config.resolve_binary("adb")
+        lz4_path = self.config.resolve_binary("lz4")
+        installers = self.config.resolve_driver_installers()
+        return {
+            "samsung_driver_ok": samsung_driver_ok,
+            "adb_path": adb_path,
+            "lz4_path": lz4_path,
+            "samsung_usb_exe": installers.get("samsung_usb_exe"),
+            "ready_for_samsung": bool(samsung_driver_ok and adb_path),
+        }
+
     def reboot_device(self, dev: DeviceInfo, target: str = "normal") -> tuple[bool, str]:
         """Reboot a device into 'normal', 'download', or 'recovery' across ADB, Fastboot, Modem AT, or LOKE."""
         mode_target = target.strip().lower()

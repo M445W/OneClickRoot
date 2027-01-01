@@ -34,3 +34,9 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
+
+# Large driver installers (distributed via GitHub Release drivers-v1 / official portal)
+tools/MTK_USB_All_*.exe
+tools/UsbDk_*.msi
+tools/*SAMSUNG*USB*.exe
+tools/*samsung*usb*.exe

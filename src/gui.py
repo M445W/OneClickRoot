@@ -13,6 +13,8 @@ import threading
 import time
 import tkinter as tk
 import tkinter.font as tkfont
+import urllib.request
+import webbrowser
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -157,6 +159,10 @@ CSC_OPTIONS = [CSC_OPT_HOME, CSC_OPT_WIPE, CSC_OPT_CUSTOM]
 REDMI_OPT_ROOT = "Mode: Root (Magisk)"
 REDMI_OPT_STOCK = "Mode: Unroot (Stock)"
 REDMI_MODE_OPTIONS = [REDMI_OPT_ROOT, REDMI_OPT_STOCK]
+
+USBDK_DOWNLOAD_URL = "https://github.com/M445W/OneClickRoot/releases/download/drivers-v1/UsbDk_1.0.22_x64.msi"
+MTK_USB_DOWNLOAD_URL = "https://github.com/M445W/OneClickRoot/releases/download/drivers-v1/MTK_USB_All_v1.0.8.exe"
+SAMSUNG_USB_DOWNLOAD_PAGE = "https://developer.samsung.com/android-usb-driver"
 
 _PNG_CACHE: dict[tuple[object, ...], bytes] = {}
 
@@ -2003,6 +2009,7 @@ class OneClickRootGUI:
             self._tools_menu.add_command(label="  Pilih File Custom CSC (.tar/.tar.md5)...  ", command=self._prompt_custom_csc)
             self._tools_menu.add_command(label="  Reset AP & CSC ke Default (Root + HOME_CSC)  ", command=self._reset_ap_csc_defaults)
             self._tools_menu.add_separator()
+            self._tools_menu.add_command(label="  Cek & Install Driver Samsung USB  ", command=self.on_check_samsung_drivers_clicked)
             self._tools_menu.add_command(label="  Cek Bentrok Port (Odin3 / SmartSwitch)  ", command=self.on_check_conflicts_clicked)
             self._tools_menu.add_command(label="  Pilih Semua Device (☑)  ", command=lambda: self._set_all_selection(True))
             self._tools_menu.add_command(label="  Hapus Semua Pilihan (☐)  ", command=lambda: self._set_all_selection(False))
@@ -3469,11 +3476,239 @@ class OneClickRootGUI:
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _launch_driver_installer(self, dlg: tk.Toplevel, path: Optional[Path], *, is_msi: bool = False) -> None:
+        if not path or not path.is_file():
+            messagebox.showerror("File Tidak Ditemukan", f"Installer tidak ditemukan di {self.cfg.tools_dir}", parent=dlg)
+            return
+        try:
+            if is_msi and sys.platform == "win32":
+                subprocess.Popen(["msiexec", "/i", str(path)], creationflags=0)
+            elif sys.platform == "win32":
+                os.startfile(str(path))  # type: ignore[attr-defined]
+            else:
+                subprocess.Popen([str(path)])
+        except OSError as exc:
+            messagebox.showerror("Gagal Membuka Installer", str(exc), parent=dlg)
+
+    def _download_and_launch_driver(
+        self,
+        dlg: tk.Toplevel,
+        btn: tk.Button,
+        url: str,
+        filename: str,
+        *,
+        is_msi: bool,
+        on_done: Callable[[], None],
+    ) -> None:
+        btn.configure(state="disabled", text="Downloading 0%...")
+
+        def _set_btn(text: str, state: Optional[str] = None) -> None:
+            try:
+                if dlg.winfo_exists() and btn.winfo_exists():
+                    if state is not None:
+                        btn.configure(text=text, state=state)
+                    else:
+                        btn.configure(text=text)
+            except (tk.TclError, RuntimeError):
+                pass
+
+        def _worker() -> None:
+            target_dir = Path(self.cfg.tools_dir)
+            part_path = target_dir / f"{filename}.part"
+            final_path = target_dir / filename
+            try:
+                target_dir.mkdir(parents=True, exist_ok=True)
+                req = urllib.request.Request(url, headers={"User-Agent": "OneClickRoot"})
+                with urllib.request.urlopen(req, timeout=30) as resp:
+                    total = int(resp.headers.get("Content-Length") or 0)
+                    downloaded = 0
+                    last_pct = -1
+                    with part_path.open("wb") as fh:
+                        while True:
+                            chunk = resp.read(65536)
+                            if not chunk:
+                                break
+                            fh.write(chunk)
+                            downloaded += len(chunk)
+                            if total > 0:
+                                pct = min(100, int(downloaded * 100 / total))
+                                if pct != last_pct:
+                                    last_pct = pct
+                                    dlg.after(0, lambda p=pct: _set_btn(f"Downloading {p}%..."))
+                            else:
+                                mb = downloaded / (1024 * 1024)
+                                dlg.after(0, lambda m=mb: _set_btn(f"Downloading {m:.1f} MB..."))
+                os.replace(part_path, final_path)
+
+                def _finish() -> None:
+                    if not dlg.winfo_exists():
+                        return
+                    self._launch_driver_installer(dlg, final_path, is_msi=is_msi)
+                    on_done()
+
+                dlg.after(0, _finish)
+            except Exception as exc:
+                try:
+                    if part_path.exists():
+                        part_path.unlink()
+                except OSError:
+                    pass
+
+                def _fail(err_msg: str = str(exc)) -> None:
+                    if not dlg.winfo_exists():
+                        return
+                    _set_btn("Download & Install", state="normal")
+                    if messagebox.askyesno(
+                        "Download Gagal",
+                        f"Gagal mengunduh {filename}:\n{err_msg}\n\nBuka tautan download di browser?",
+                        parent=dlg,
+                    ):
+                        webbrowser.open(url)
+
+                dlg.after(0, _fail)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def on_check_samsung_drivers_clicked(self) -> None:
+        self._show_samsung_driver_dialog()
+
+    def _show_samsung_driver_dialog(self) -> None:
+        """Show Samsung USB Driver & tool checklist with local install or official download link."""
+        dlg = tk.Toplevel(self.root)
+        dlg.title("Pre-Flight Driver Samsung (USB / ADB)")
+        dlg.configure(bg=BG_GLASS_BODY)
+        dlg.transient(self.root)
+        dlg.resizable(False, False)
+
+        wrap = tk.Frame(dlg, bg=BG_GLASS_BODY, padx=20, pady=16)
+        wrap.pack(fill="both", expand=True)
+
+        tk.Label(
+            wrap,
+            text="Cek Driver & Tools Samsung Galaxy",
+            bg=BG_GLASS_BODY,
+            fg=FG_PRIMARY,
+            font=(self.text_family, 11, "bold"),
+        ).pack(anchor="w")
+        tk.Label(
+            wrap,
+            text="Pastikan Samsung Android USB Driver terinstall agar HP terdeteksi di\n"
+            "mode ADB, Modem, dan Download Mode (Odin/LOKE).",
+            bg=BG_GLASS_BODY,
+            fg=FG_MUTED,
+            font=(self.text_family, 9),
+            justify="left",
+        ).pack(anchor="w", pady=(4, 12))
+
+        rows_host = tk.Frame(wrap, bg=BG_GLASS_BODY)
+        rows_host.pack(fill="x")
+
+        def _open_tools_dir() -> None:
+            try:
+                if sys.platform == "win32":
+                    os.startfile(str(self.cfg.tools_dir))  # type: ignore[attr-defined]
+            except OSError as exc:
+                messagebox.showerror("Gagal Membuka Folder", str(exc), parent=dlg)
+
+        def _populate_rows(env: dict[str, object]) -> None:
+            if not dlg.winfo_exists():
+                return
+            for child in rows_host.winfo_children():
+                child.destroy()
+            samsung_exe = env.get("samsung_usb_exe")
+            items = [
+                ("Samsung Android USB Driver", bool(env.get("samsung_driver_ok")), samsung_exe, True),
+                ("adb.exe (tools/ atau PATH)", bool(env.get("adb_path")), None, False),
+                ("lz4.exe (Quick Root)", bool(env.get("lz4_path")), None, False),
+            ]
+            for label_txt, ok_flag, inst_path, is_driver in items:
+                row = tk.Frame(rows_host, bg=BG_GLASS_BODY, pady=4)
+                row.pack(fill="x")
+                badge = "OK" if ok_flag else "BELUM"
+                badge_fg = "#047857" if ok_flag else "#b91c1c"
+                tk.Label(
+                    row,
+                    text=f"[{badge}]",
+                    bg=BG_GLASS_BODY,
+                    fg=badge_fg,
+                    font=(self.text_family, 9, "bold"),
+                    width=8,
+                    anchor="w",
+                ).pack(side="left")
+                tk.Label(
+                    row,
+                    text=label_txt,
+                    bg=BG_GLASS_BODY,
+                    fg=FG_PRIMARY,
+                    font=(self.text_family, 9),
+                    anchor="w",
+                ).pack(side="left", padx=(4, 12), fill="x", expand=True)
+                if is_driver:
+                    if isinstance(inst_path, Path) and inst_path.is_file():
+                        tk.Button(
+                            row,
+                            text="Install" if not ok_flag else "Re-Install",
+                            command=lambda p=inst_path: self._launch_driver_installer(dlg, p, is_msi=False),
+                            font=(self.text_family, 8),
+                            padx=8,
+                            pady=2,
+                        ).pack(side="right")
+                    else:
+                        tk.Button(
+                            row,
+                            text="Download (Resmi)",
+                            command=lambda: webbrowser.open(SAMSUNG_USB_DOWNLOAD_PAGE),
+                            font=(self.text_family, 8),
+                            padx=8,
+                            pady=2,
+                        ).pack(side="right")
+
+        def _render_checks() -> None:
+            for child in rows_host.winfo_children():
+                child.destroy()
+            tk.Label(
+                rows_host,
+                text="Memeriksa driver & tools...",
+                bg=BG_GLASS_BODY,
+                fg=FG_MUTED,
+                font=(self.text_family, 9),
+            ).pack(anchor="w", pady=6)
+
+            def _worker() -> None:
+                env = self.detector.check_samsung_environment()
+                try:
+                    if dlg.winfo_exists():
+                        dlg.after(0, lambda env=env: _populate_rows(env))
+                except (tk.TclError, RuntimeError):
+                    pass
+
+            threading.Thread(target=_worker, daemon=True).start()
+
+        _render_checks()
+
+        btn_row = tk.Frame(wrap, bg=BG_GLASS_BODY, pady=12)
+        btn_row.pack(fill="x")
+        tk.Button(btn_row, text="Buka Folder tools/", command=_open_tools_dir, font=(self.text_family, 9), padx=10, pady=4).pack(
+            side="left", padx=(0, 6)
+        )
+        tk.Button(btn_row, text="Cek Ulang", command=_render_checks, font=(self.text_family, 9), padx=10, pady=4).pack(
+            side="left"
+        )
+        tk.Button(btn_row, text="Tutup", command=dlg.destroy, font=(self.text_family, 9), padx=12, pady=4).pack(
+            side="right"
+        )
+
+        dlg.update_idletasks()
+        dlg.lift()
+        dlg.focus_set()
+        dlg.grab_set()
+        self.root.wait_window(dlg)
+
     def on_check_mtk_drivers_clicked(self) -> None:
         self._show_mtk_driver_preflight_dialog(require_confirm=False)
 
     def _show_mtk_driver_preflight_dialog(self, *, require_confirm: bool = False) -> bool:
-        """Show MTK/UsbDk driver checklist and 1-click installers from tools/."""
+        """Show MTK/UsbDk driver checklist with local install or on-demand download."""
         result = {"proceed": False}
         dlg = tk.Toplevel(self.root)
         dlg.title("Pre-Flight Driver Redmi 12C (MTK / UsbDk)")
@@ -3493,7 +3728,7 @@ class OneClickRootGUI:
         ).pack(anchor="w")
         tk.Label(
             wrap,
-            text="Install driver dari folder tools/ sebelum proses bypass UBL / BROM.\n"
+            text="Install driver dari folder tools/ atau unduh langsung jika belum tersedia.\n"
             "(Perangkat Samsung tidak terpengaruh dan tidak memerlukan driver ini.)",
             bg=BG_GLASS_BODY,
             fg=FG_MUTED,
@@ -3503,20 +3738,6 @@ class OneClickRootGUI:
 
         rows_host = tk.Frame(wrap, bg=BG_GLASS_BODY)
         rows_host.pack(fill="x")
-
-        def _launch_installer(path: Optional[Path], *, is_msi: bool = False) -> None:
-            if not path or not path.is_file():
-                messagebox.showerror("File Tidak Ditemukan", f"Installer tidak ditemukan di {self.cfg.tools_dir}", parent=dlg)
-                return
-            try:
-                if is_msi and sys.platform == "win32":
-                    subprocess.Popen(["msiexec", "/i", str(path)], creationflags=0)
-                elif sys.platform == "win32":
-                    os.startfile(str(path))  # type: ignore[attr-defined]
-                else:
-                    subprocess.Popen([str(path)])
-            except OSError as exc:
-                messagebox.showerror("Gagal Membuka Installer", str(exc), parent=dlg)
 
         def _open_tools_dir() -> None:
             try:
@@ -3533,12 +3754,26 @@ class OneClickRootGUI:
             usbdk_msi = env.get("usbdk_msi")
             mtk_exe = env.get("mtk_usb_exe")
             items = [
-                ("UsbDk Driver (UsbDk_1.0.22_x64.msi)", bool(env.get("usbdk_ok")), usbdk_msi, True),
-                ("MTK USB Driver (MTK_USB_All_v1.0.8.exe)", bool(env.get("mtk_driver_ok")), mtk_exe, False),
-                ("fastboot.exe (tools/ atau PATH)", bool(env.get("fastboot_path")), None, False),
-                ("mtkclient (mtk.py + venv)", bool(env.get("mtk_script")), None, False),
+                (
+                    "UsbDk Driver (UsbDk_1.0.22_x64.msi)",
+                    bool(env.get("usbdk_ok")),
+                    usbdk_msi,
+                    True,
+                    USBDK_DOWNLOAD_URL,
+                    "UsbDk_1.0.22_x64.msi",
+                ),
+                (
+                    "MTK USB Driver (MTK_USB_All_v1.0.8.exe)",
+                    bool(env.get("mtk_driver_ok")),
+                    mtk_exe,
+                    False,
+                    MTK_USB_DOWNLOAD_URL,
+                    "MTK_USB_All_v1.0.8.exe",
+                ),
+                ("fastboot.exe (tools/ atau PATH)", bool(env.get("fastboot_path")), None, False, None, None),
+                ("mtkclient (mtk.py + venv)", bool(env.get("mtk_script")), None, False, None, None),
             ]
-            for label_txt, ok_flag, inst_path, is_msi in items:
+            for label_txt, ok_flag, inst_path, is_msi, dl_url, dl_name in items:
                 row = tk.Frame(rows_host, bg=BG_GLASS_BODY, pady=4)
                 row.pack(fill="x")
                 badge = "OK" if ok_flag else "BELUM"
@@ -3564,11 +3799,25 @@ class OneClickRootGUI:
                     tk.Button(
                         row,
                         text="Install" if not ok_flag else "Re-Install",
-                        command=lambda p=inst_path, m=is_msi: _launch_installer(p, is_msi=m),
+                        command=lambda p=inst_path, m=is_msi: self._launch_driver_installer(dlg, p, is_msi=m),
                         font=(self.text_family, 8),
                         padx=8,
                         pady=2,
                     ).pack(side="right")
+                elif dl_url and dl_name:
+                    dl_btn = tk.Button(
+                        row,
+                        text="Download & Install",
+                        font=(self.text_family, 8),
+                        padx=8,
+                        pady=2,
+                    )
+                    dl_btn.configure(
+                        command=lambda b=dl_btn, u=dl_url, n=dl_name, m=is_msi: self._download_and_launch_driver(
+                            dlg, b, u, n, is_msi=m, on_done=_render_checks
+                        )
+                    )
+                    dl_btn.pack(side="right")
 
         def _render_checks() -> None:
             for child in rows_host.winfo_children():
