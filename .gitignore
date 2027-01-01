@@ -9,8 +9,9 @@ firmware/**
 *.lz4
 *.pit
 
-# Session logs
+# Session logs & local device dumps
 logs/
+dumps/
 *.jsonl
 *.log
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "oneclickroot"
-version = "1.8.0"
+version = "1.8.1"
 description = "Multi-Brand Mass-Root Automation for Samsung Galaxy A04 & Xiaomi Redmi 12C (GUI + Auto-BIT + HOME_CSC + MTK BROM)"
 readme = "README.md"
 requires-python = ">=3.10"

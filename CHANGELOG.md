@@ -4,14 +4,17 @@
 
 Semua perubahan utama pada aplikasi **OneClickRoot (Samsung Galaxy A04 & Xiaomi Redmi 12C Multi-Brand Mass-Root)** didokumentasikan di file ini.
 
-## [Unreleased]
+## [1.8.1] - 2027-01-02
 ### Added
 - **Download & Install Driver Otomatis (MTK / UsbDk)**: Jika installer `UsbDk_1.0.22_x64.msi` atau `MTK_USB_All_v1.0.8.exe` belum ada di folder `tools/`, dialog preflight Redmi 12C kini menampilkan tombol `Download & Install` yang mengunduh langsung dari GitHub Release `drivers-v1` ke `tools/` lalu menjalankan installer (dengan fallback buka browser jika gagal).
 - **Cek & Install Driver Samsung USB**: Tambah `check_samsung_environment()` di `src/detector.py`, deteksi installer lokal Samsung di `src/config.py`, serta menu `Cek & Install Driver Samsung USB` di `ADB & Tools ▾` dengan tombol install lokal atau tautan download resmi Samsung (`developer.samsung.com/android-usb-driver`).
-- **Abaikan Installer Driver Besar di Git (`.gitignore`)**: Kecualikan `tools/MTK_USB_All_*.exe`, `tools/UsbDk_*.msi`, dan installer Samsung USB dari repositori Git agar ukuran repo tetap ringan.
+- **Abaikan Installer Driver Besar & Dump Lokal di Git (`.gitignore`)**: Kecualikan `tools/MTK_USB_All_*.exe`, `tools/UsbDk_*.msi`, installer Samsung USB, dan `dumps/` dari repositori Git agar ukuran repo tetap ringan dan aman.
 
 ### Fixed
 - **Redmi 12C Unroot Stuck di 80% (`Menunggu BROM`)**: Hapus tahap tunggu BROM otomatis untuk restore `lk_a` setelah flash `vbmeta` & `boot` stock di mode Fastboot (`src/backends/mtk_earth_cli.py`). Proses unroot kini langsung menjalankan `fastboot reboot` ke Android stock tanpa macet di 80% dan perbarui keterangan panduan di `src/root_guides.py`.
+
+### Changed
+- **Build Ulang Binary**: Rebuild `OneClickRoot.exe` v1.8.1 dengan seluruh perbaikan unroot dan manajemen driver Samsung & MTK/UsbDk.
 
 ## [1.8.0] - 2027-01-02
 ### Added
